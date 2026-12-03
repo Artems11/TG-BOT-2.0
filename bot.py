@@ -1,5 +1,5 @@
 import os, asyncio, logging
-from aiohttp import web
+from aiohttp import web, ClientSession
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
@@ -22,10 +22,15 @@ async def main():
         return web.json_response({'ok': True})
     app.router.add_get('/', index)
     app.router.add_get('/health', health)
-    runner = web.AppRunner(app)
+    runner = web.AppRunner(app, access_log=logging.getLogger("aiohttp.access"))
     await runner.setup()
     try:
-        await web.TCPSite(runner, '0.0.0.0', int(os.getenv('PORT','8000'))).start()
+        port = int(os.getenv('PORT', '8000'))
+        await web.TCPSite(runner, '0.0.0.0', port).start()
+        logging.info('HTTP server listening on 0.0.0.0:%s', port)
+        async with ClientSession() as session:
+            async with session.get(f'http://127.0.0.1:{port}/health') as response:
+                logging.info('Local health check: HTTP %s %s', response.status, await response.text())
         await dp.start_polling(bot)
     finally:
         await runner.cleanup()
