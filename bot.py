@@ -14,8 +14,11 @@ db.executescript("""CREATE TABLE IF NOT EXISTS schedule(id INTEGER PRIMARY KEY,s
 for table, col, typ in [('schedule','rate','INTEGER DEFAULT 0'),('schedule','series','TEXT'),('schedule','course',"TEXT DEFAULT 'ege'"),('lessons','course',"TEXT DEFAULT 'ege'")]:
  if col not in [r[1] for r in db.execute(f'PRAGMA table_info({table})')]: db.execute(f'ALTER TABLE {table} ADD COLUMN {col} {typ}')
 db.executescript("""CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY,student INTEGER,amount INTEGER,day TEXT,note TEXT); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER,expires INTEGER); CREATE TABLE IF NOT EXISTS login_codes(token TEXT PRIMARY KEY,uid INTEGER,expires INTEGER); CREATE TABLE IF NOT EXISTS plans(student INTEGER,course TEXT,topic TEXT,done INTEGER,PRIMARY KEY(student,course,topic));""")
+for table,col,typ in [("users","test","INTEGER DEFAULT 0"),("lessons","deadline","TEXT"),("lessons","localfile","TEXT"),("schedule","note","TEXT") ]:
+ if col not in [r[1] for r in db.execute(f'PRAGMA table_info({table})')]: db.execute(f'ALTER TABLE {table} ADD COLUMN {col} {typ}')
+db.executescript("CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,student INTEGER); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);")
 db.commit()
-BUILD='0.3'
+BUILD='0.3.1'
 BANK=json.loads((ROOT/'bank.json').read_text()); dp=Dispatcher(); bot=None
 
 def rows(sql,*args): return [dict(r) for r in db.execute(sql,args)]
@@ -37,7 +40,15 @@ def student(r,u):
 
 @dp.message(CommandStart())
 async def start(m:Message):
- write('INSERT OR REPLACE INTO users VALUES (?,?)',m.from_user.id,m.from_user.full_name)
+ parts=(m.text or '').split(maxsplit=1)
+ if len(parts)>1 and parts[1].startswith('join_') and m.chat.type=='private':
+  hit=rows('SELECT student FROM invites WHERE token=?',parts[1][5:]);uid=m.from_user.id
+  if not hit or uid in ADMINS or rows('SELECT id FROM users WHERE id=?',uid):await m.answer('Ссылка недействительна или аккаунт уже зарегистрирован.');return
+  old=hit[0]['student']
+  with db:
+   for table in ('schedule','lessons','payments','plans'):db.execute(f'UPDATE {table} SET student=? WHERE student=?',(uid,old))
+   db.execute('UPDATE users SET id=? WHERE id=?',(uid,old));db.execute('DELETE FROM invites WHERE student=?',(old,))
+ write('INSERT INTO users(id,name) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name',m.from_user.id,m.from_user.full_name)
  await m.answer('Открывай учебный кабинет. Твой ID: '+str(m.from_user.id),reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть кабинет',web_app=WebAppInfo(url=version_url()))]]))
 
 def version_url():
@@ -46,7 +57,7 @@ def version_url():
 @dp.message(F.text == '/web')
 async def browser_login(m:Message):
  if m.chat.type!='private':return
- write('INSERT OR REPLACE INTO users VALUES (?,?)',m.from_user.id,m.from_user.full_name)
+ write('INSERT INTO users(id,name) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name',m.from_user.id,m.from_user.full_name)
  code=secrets.token_urlsafe(32);write('INSERT INTO login_codes VALUES (?,?,?)',hashlib.sha256(code.encode()).hexdigest(),m.from_user.id,int(time.time())+300)
  p=urlsplit(URL);link=urlunsplit((p.scheme,p.netloc,'/login',urlencode({'code':code}),''));await m.answer('Одноразовый вход на сайт (5 минут). Не пересылай ссылку.',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Войти в браузере',url=link)]]))
 
@@ -69,27 +80,37 @@ async def plan(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  d=await r.json();s=int(d['student']);course=d['course'];topic=str(d['topic']).strip()
  if course not in ('ege','python') or not topic or not rows('SELECT id FROM users WHERE id=?',s):raise web.HTTPBadRequest()
- write('INSERT OR REPLACE INTO plans VALUES(?,?,?,?)',s,course,topic,int(bool(d['done'])));return web.json_response({'ok':True})
+ write('INSERT OR REPLACE INTO plans VALUES(?,?,?,?)',s,course,topic,int(bool(d.get('done',False))));return web.json_response({'ok':True})
 
 async def state(r):
- u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student FROM lessons WHERE student=? ORDER BY id DESC',s)
+ u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course FROM lessons WHERE student=? ORDER BY id DESC',s)
  for l in ls:
   l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}; l['tasks']=[{'id':k,'image':v.get('image')} for k,v in BANK.get(l['topic'],{}).items()]; l['attempts']=rows('SELECT task,answer,correct FROM attempts WHERE lesson=? ORDER BY id',l['id'])
- return web.json_response({'admin':u in ADMINS,'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':list(BANK),'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS else rows('SELECT * FROM schedule WHERE student=? ORDER BY start',s)})
+ return web.json_response({'admin':u in ADMINS,'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':list(BANK),'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course FROM schedule WHERE student=? ORDER BY start',s), 'year_end':year_end()})
 
+upload_lock=asyncio.Lock()
 async def upload(r):
+ async with upload_lock:return await upload_inner(r)
+async def upload_inner(r):
  u=auth(r)
  if u not in ADMINS:raise web.HTTPForbidden()
- form=await r.post(); sid=int(form.get('schedule') or 0); s=int(form['student']); topic=str(form['topic']); f=form['pdf']; title=str(form['title']).strip()
+ form=await r.post(); sid=int(form.get('schedule') or 0); s=int(form['student']); topic=str(form['topic']); f=form.get('pdf'); title=str(form['title']).strip()
  if not rows('SELECT id FROM users WHERE id=?',s) or (topic not in BANK and topic!='') or not title:raise web.HTTPBadRequest(text='Проверь поля')
  if sid and not rows("SELECT id FROM schedule WHERE id=? AND student=? AND status='planned' AND (course!='python' OR ?='')",sid,s,topic):raise web.HTTPBadRequest(text='Занятие уже закрыто или не найдено')
- content=f.file.read();
- if not content.startswith(b'%PDF-') or len(content)>19*1024*1024:raise web.HTTPBadRequest(text='PDF до 19 МБ')
- from aiogram.types import BufferedInputFile
- sent=await bot.send_document(s,BufferedInputFile(content,filename=f.filename),caption='Конспект: '+title[:200]); lid=write('INSERT INTO lessons(student,title,file,filename,topic) VALUES(?,?,?,?,?)',s,title,sent.document.file_id,f.filename,topic)
- if sid:
-  write("UPDATE schedule SET status='completed',lesson=? WHERE id=?",lid,sid)
-  x=rows('SELECT course,title FROM schedule WHERE id=?',sid)[0];write('UPDATE lessons SET course=? WHERE id=?',x['course'],lid);write('INSERT OR REPLACE INTO plans VALUES(?,?,?,1)',s,x['course'],title)
+ content=f.file.read() if getattr(f,'file',None) else b''
+ if content and (not content.startswith(b'%PDF-') or len(content)>19*1024*1024):raise web.HTTPBadRequest(text='PDF до 19 МБ')
+ filename=f.filename if content else ''; localfile=''; fileid=''
+ if content:
+  localfile=secrets.token_hex(24)+'.pdf'; (DATA/localfile).write_bytes(content)
+  if s>0 and not rows('SELECT test FROM users WHERE id=? AND test=1',s):
+   from aiogram.types import BufferedInputFile
+   sent=await bot.send_document(s,BufferedInputFile(content,filename=filename),caption='Конспект: '+title[:200]);fileid=sent.document.file_id
+ deadline=form.get('deadline') or (datetime.now(ZoneInfo('Europe/Moscow'))+timedelta(days=7)).replace(tzinfo=None).isoformat(timespec='minutes')
+ try:datetime.fromisoformat(deadline)
+ except ValueError:raise web.HTTPBadRequest(text='Неверный дедлайн')
+ with db:
+  lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course) VALUES(?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,rows('SELECT course FROM schedule WHERE id=?',sid)[0]['course'] if sid else 'ege')).lastrowid
+  if sid:db.execute("UPDATE schedule SET status='completed',lesson=?,title=?,topic=?,note=? WHERE id=?",(lid,title,topic,str(form.get('note','')),sid))
  return web.json_response({'ok':True})
 
 async def answer(r):
@@ -110,9 +131,9 @@ async def schedule(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  d=await r.json();sid=int(d.get('id') or 0);old=rows('SELECT * FROM schedule WHERE id=?',sid) if sid else []
  if sid and not old:raise web.HTTPNotFound()
- if d.get('cancel') or d.get('complete'):
+ if d.get('cancel') or d.get('complete') or d.get('missed'):
   if not old or old[0]['status']!='planned':raise web.HTTPBadRequest(text='Занятие закрыто')
-  write('UPDATE schedule SET status=? WHERE id=?','cancelled' if d.get('cancel') else 'completed',sid);return web.json_response({'ok':True})
+  write('UPDATE schedule SET status=? WHERE id=?','cancelled' if d.get('cancel') else 'missed' if d.get('missed') else 'completed',sid);return web.json_response({'ok':True})
  try:
   start=datetime.fromisoformat(d['start']);duration=int(d['duration']);st=int(d['student']);title=str(d['title']).strip();topic=d.get('topic','');rate=int(d.get('rate',0));course=d.get('course','ege');end=date.fromisoformat(d.get('end') or start.date().isoformat());scope=d.get('scope','one')
   if start.tzinfo or not 1<=duration<=480 or not 0<=rate<=1000000 or not title or topic not in ['',*BANK] or course not in ('ege','python') or (course=='python' and topic) or not rows('SELECT id FROM users WHERE id=?',st) or not 0<=(end-start.date()).days<=370:raise ValueError()
@@ -123,7 +144,7 @@ async def schedule(r):
  if old and series and scope=='future':targets=rows("SELECT * FROM schedule WHERE series=? AND start>=? AND status='planned' ORDER BY start",series,old[0]['start'])
  if old: dates=[(x['id'],start+(datetime.fromisoformat(x['start'])-datetime.fromisoformat(old[0]['start'])),x) for x in targets]
  else: dates=[(0,start+timedelta(weeks=i),None) for i in range((end-start.date()).days//7+1)]
- excluded={x[0] for x in dates}; existing=[(datetime.fromisoformat(x['start']),x['duration']) for x in rows("SELECT * FROM schedule WHERE status!='cancelled'") if x['id'] not in excluded]
+ excluded={x[0] for x in dates}; existing=[(datetime.fromisoformat(x['start']),x['duration']) for x in rows("SELECT * FROM schedule WHERE status NOT IN ('cancelled','missed')") if x['id'] not in excluded]
  for _,dt,_ in dates:
   if any(dt<a+timedelta(minutes=m) and dt+timedelta(minutes=duration)>a for a,m in existing):raise web.HTTPConflict(text='Пересечение занятий: '+dt.isoformat())
   existing.append((dt,duration))
@@ -138,13 +159,52 @@ async def schedule(r):
 async def resend(r):
  u=auth(r); s=student(r,u); d=await r.json(); ls=rows('SELECT * FROM lessons WHERE id=? AND student=?',int(d['lesson']),s)
  if not ls:raise web.HTTPForbidden()
+ if not ls[0]['file'] or rows('SELECT id FROM users WHERE id=? AND test=1',s):raise web.HTTPBadRequest(text='Используй открытие PDF в кабинете')
  await bot.send_document(s,ls[0]['file']);return web.json_response({'ok':True})
 
+def year_end():
+ x=rows("SELECT value FROM settings WHERE key='year_end'");now=date.today();return x[0]['value'] if x else date(now.year+(now.month>=9),6,30).isoformat()
+async def settings(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ d=await r.json();end=date.fromisoformat(d['end']);write("INSERT OR REPLACE INTO settings VALUES('year_end',?)",end.isoformat());return web.json_response({'ok':True})
+async def create_student(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ d=await r.json();n=str(d['name']).strip();test=int(bool(d.get('test',True)))
+ if not n:raise web.HTTPBadRequest()
+ ident=-secrets.randbelow(10**12)-1;write('INSERT INTO users(id,name,test) VALUES(?,?,?)',ident,n,test)
+ return web.json_response({'ok':True,'id':ident})
+async def invite(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ d=await r.json();st=int(d['student'])
+ if st>=0 or not rows('SELECT id FROM users WHERE id=? AND test=0',st):raise web.HTTPBadRequest()
+ token=secrets.token_urlsafe(24);write('DELETE FROM invites WHERE student=?',st);write('INSERT INTO invites VALUES(?,?)',token,st);me=await bot.get_me();return web.json_response({'url':'https://t.me/'+me.username+'?start=join_'+token})
+async def weekly(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ d=await r.json();st=int(d['student']);duration=int(d['duration']);rate=int(d['rate']);course=d['course'];end=date.fromisoformat(year_end());today=datetime.now(ZoneInfo('Europe/Moscow')).date();slots=d['slots'];existing=rows("SELECT schedule.* FROM schedule JOIN users ON users.id=schedule.student WHERE status NOT IN ('cancelled','missed') AND users.test=(SELECT test FROM users WHERE id=?)",st);new=[]
+ if not rows('SELECT id FROM users WHERE id=?',st) or not 1<=duration<=480 or rate<0 or course not in ('ege','python') or not slots:raise web.HTTPBadRequest()
+ for slot in slots:
+  day=int(slot['day']);clock=datetime.strptime(slot['time'],'%H:%M').time();dt=datetime.combine(today+timedelta(days=(day-today.weekday())%7),clock);series=secrets.token_hex(12)
+  while dt.date()<=end:
+   for x in existing+new:
+    a=datetime.fromisoformat(x['start']);m=x['duration']
+    if dt<a+timedelta(minutes=m) and dt+timedelta(minutes=duration)>a:raise web.HTTPConflict(text='Пересечение: '+dt.isoformat())
+   new.append(dict(start=dt.isoformat(timespec='minutes'),duration=duration,series=series));dt+=timedelta(days=7)
+ with db:
+  for x in new:db.execute('INSERT INTO schedule(student,title,topic,start,duration,rate,course,series) VALUES(?,?,?,?,?,?,?,?)',(st,'Тема не задана','',x['start'],duration,rate,course,x['series']))
+ return web.json_response({'ok':True})
+async def pdf(r):
+ u=auth(r);st=student(r,u);ls=rows('SELECT * FROM lessons WHERE id=? AND student=?',int(r.query['lesson']),st)
+ if not ls:raise web.HTTPForbidden()
+ l=ls[0]
+ if l['localfile'] and (DATA/l['localfile']).is_file():return web.FileResponse(DATA/l['localfile'],headers={'Cache-Control':'private, no-store','Content-Type':'application/pdf'})
+ if not l['file']:raise web.HTTPNotFound()
+ import io
+ buf=io.BytesIO();await bot.download(l['file'],destination=buf);return web.Response(body=buf.getvalue(),content_type='application/pdf',headers={'Cache-Control':'private, no-store'})
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 async def main():
  global bot
  if not TOKEN or not URL or not ADMINS:raise RuntimeError('Set BOT_TOKEN, WEBAPP_URL, ADMIN_IDS')
- bot=Bot(TOKEN); app=web.Application(client_max_size=20*1024**2);app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')]);runner=web.AppRunner(app);await runner.setup();await web.TCPSite(runner,'0.0.0.0',int(os.getenv('PORT','3000'))).start()
+ bot=Bot(TOKEN); app=web.Application(client_max_size=20*1024**2);app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')]);runner=web.AppRunner(app);await runner.setup();await web.TCPSite(runner,'0.0.0.0',int(os.getenv('PORT','3000'))).start()
  try:await dp.start_polling(bot)
  finally:await runner.cleanup();await bot.session.close()
 if __name__=='__main__':asyncio.run(main())
