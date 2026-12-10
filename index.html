@@ -1,10 +1,35 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
-*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf1fa;font:16px system-ui;padding:20px 16px 100px}main{max-width:1250px;margin:auto}h1{font-size:27px;margin:12px 0}small,p{color:#a7b3c9}article{background:#1b2334;border:1px solid #303b51;border-radius:18px;padding:16px;margin:12px 0}button,input,select,textarea{font:inherit;border-radius:11px;padding:12px;border:1px solid #39465f;color:inherit;background:#252f44;max-width:100%}input,select,textarea{width:100%;margin:5px 0 12px}button{cursor:pointer;margin:4px 4px 4px 0}button.primary{background:#6259dc;border:0}img{width:100%;border-radius:8px;background:white}nav{position:fixed;bottom:0;left:0;right:0;background:#192133;padding:12px;text-align:center}label{font-size:14px;color:#b9c4da}.ok{color:#71e5aa}.bad{color:#ff9292}progress{width:100%;accent-color:#7d72f3}a{color:#a8b7ff}input{min-width:0;resize:none}.right{background:#16382c;border-color:#22c55e}.wrong{background:#40252e;border-color:#ef4444}nav{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:8px}nav button{font-size:13px;padding:8px;margin:0}body{padding-bottom:140px}.numbers button{min-width:38px}.slot{display:block;width:100%;text-align:left}  .journal{overflow:auto;max-height:65vh}.journal table{border-collapse:separate;border-spacing:3px;min-width:100%;font-size:13px}.journal td,.journal th{min-width:140px;padding:8px;background:#252f44;vertical-align:top}.journal th:first-child,.journal td:first-child{position:sticky;left:0;z-index:1;min-width:150px;background:#303b51}.journal th{position:sticky;top:0;z-index:2}.journal button{width:100%;text-align:left;font-size:13px;padding:8px}.journal .completed{background:#164333}.journal .cancelled{background:#4b252d}.journal .planned{background:#252f44}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.toolbar>*{width:auto}.metrics{display:flex;flex-wrap:wrap;gap:12px}.metrics article{flex:1;min-width:150px}@media(min-width:900px){body{padding:24px 32px 100px}nav button{font-size:15px}} </style><main><small>TEACHER STUDIO / ALPHA 0.3.1</small><h1 id="title">Кабинет</h1><div id="status"></div><div id="app"></div></main><nav id="nav"></nav><script>
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Кабинет преподавателя</title><meta name="viewport" content="width=device-width,initial-scale=1"><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf1fa;font:16px system-ui;padding:20px 16px 100px}main{max-width:1250px;margin:auto}h1{font-size:27px;margin:12px 0}small,p{color:#a7b3c9}article{background:#1b2334;border:1px solid #303b51;border-radius:18px;padding:16px;margin:12px 0}button,input,select,textarea{font:inherit;border-radius:11px;padding:12px;border:1px solid #39465f;color:inherit;background:#252f44;max-width:100%}input,select,textarea{width:100%;margin:5px 0 12px}button{cursor:pointer;margin:4px 4px 4px 0}button.primary{background:#6259dc;border:0}img{width:100%;border-radius:8px;background:white}nav{position:fixed;bottom:0;left:0;right:0;background:#192133;padding:12px;text-align:center}label{font-size:14px;color:#b9c4da}.ok{color:#71e5aa}.bad{color:#ff9292}progress{width:100%;accent-color:#7d72f3}a{color:#a8b7ff}input{min-width:0;resize:none}.right{background:#16382c;border-color:#22c55e}.wrong{background:#40252e;border-color:#ef4444}nav{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:8px}nav button{font-size:13px;padding:8px;margin:0}body{padding-bottom:140px}.numbers button{min-width:38px}.slot{display:block;width:100%;text-align:left}  .journal{overflow:auto;max-height:65vh}.journal table{border-collapse:separate;border-spacing:3px;min-width:100%;font-size:13px}.journal td,.journal th{min-width:140px;padding:8px;background:#252f44;vertical-align:top}.journal th:first-child,.journal td:first-child{position:sticky;left:0;z-index:1;min-width:150px;background:#303b51}.journal th{position:sticky;top:0;z-index:2}.journal button{width:100%;text-align:left;font-size:13px;padding:8px}.journal .completed{background:#164333}.journal .cancelled{background:#4b252d}.journal .planned{background:#252f44}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.toolbar>*{width:auto}.metrics{display:flex;flex-wrap:wrap;gap:12px}.metrics article{flex:1;min-width:150px}@media(min-width:900px){body{padding:24px 32px 100px}nav button{font-size:15px}} body{background:#f4f6f5;color:#182b24}main{max-width:1520px}article{background:white;border-color:#dbe4df;border-radius:12px}small,p,label{color:#50635a}
+button,input,select,textarea{background:#fff;border-color:#cddbd3;border-radius:7px}button:hover{border-color:#3b8565}button.primary{background:#176447;color:white}.ok{color:#176447}.bad{color:#a12739}.right{background:#e3f5e9}.wrong{background:#fce7eb}a{color:#176447}
+nav{z-index:5;background:#fff;border-top:1px solid #dbe4df}nav button{padding:9px 13px}#status:not(:empty){padding:8px 0}
+.journal-page h1{font-size:18px;margin:0 0 16px}.journal-sheet{padding:0;overflow:hidden}
+.journal-heading,.journal-tools{padding:17px 20px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.journal-heading{justify-content:space-between}.journal-heading h2{margin:0;font-size:26px}.journal-heading p{margin:5px 0 0;font-size:14px}
+.journal-tools{background:#eff5f1;border-block:1px solid #dbe4df;padding-block:9px}
+.journal-tools button,.journal-tools select{font-size:14px;width:auto;margin:0;padding:7px 10px;min-height:36px}
+.period-control{display:flex;align-items:center;gap:8px}.period-control strong{font-size:14px;text-align:center;min-width:135px}
+.journal{position:relative;max-height:65vh}.journal table{border-spacing:0;font-size:14px}
+.journal th,.journal td{background:#fff;text-align:left;border-right:1px solid #dbe4df;border-bottom:1px solid #dbe4df;padding:0;min-width:156px}
+.journal thead th{padding:10px;background:#e8f2eb;top:0;z-index:3;white-space:nowrap}.journal thead th:first-child{z-index:4;background:#e8f2eb}
+.journal tbody th:first-child,.journal tfoot th:first-child{position:sticky;left:0;top:auto;background:#f6faf7;z-index:2;min-width:154px;padding:8px 10px}
+.journal tbody th small{display:block;font-weight:400;margin-top:3px}
+.journal .day-row th:first-child,.journal .day-row td,.journal tfoot th:first-child,.journal tfoot td{background:#edf4ef;color:#254d3a;padding:7px 10px;font-weight:650}
+.journal .current-week,.journal .today-cell{background:#d9efe1}.journal .outside-period{background:#f0f3f1}.journal td.journal-empty{padding:20px;background:#fff}
+.journal button.grid-cell{display:block;width:100%;margin:0;border:0;border-radius:0;padding:7px 9px;min-height:66px;background:transparent;color:#25382e}
+.grid-cell small,.grid-cell strong{display:block;white-space:normal;overflow-wrap:anywhere}.grid-cell small{font-size:11px}.grid-cell strong{margin:2px 0;font-size:13px;font-weight:650}
+.journal button.planned{background:#edf4fe}.journal button.completed{background:#e0f3e7}.journal button.cancelled{background:#f8e6e9}.journal button.missed{background:#fff0d6}
+.journal button.vacant span{color:#3f7058;display:block;font-size:18px}.journal button.grid-cell:hover,.journal button.grid-cell:focus-visible{outline:2px solid #247a53;outline-offset:-2px}
+#lesson-editor{width:min(480px,calc(100% - 24px));max-height:88dvh;border:1px solid #cddbd3;border-radius:12px;padding:16px;background:white;color:inherit}
+#lesson-editor::backdrop{background:#10291e80}#lesson-editor article{border:0;padding:0;margin:8px 0}#lesson-editor article:first-of-type{padding-right:30px}
+#lesson-editor .close-editor{position:absolute;top:8px;right:8px;padding:4px 10px}
+#lesson-editor h2{font-size:20px}#lesson-editor .editor-error{color:#a12739}
+@media(max-width:600px){body{padding-inline:8px}.journal-heading,.journal-tools{padding-inline:10px}.journal th,.journal td{min-width:130px}.journal th:first-child,.journal tbody th,.journal tfoot th{min-width:115px;max-width:115px}.journal td.journal-empty{max-width:none}}
+</style><main><h1 id="title">Кабинет</h1><div id="status"></div><div id="app"></div></main><nav id="nav"></nav><script>
 const tg=window.Telegram?.WebApp||{};tg.ready?.();tg.expand?.();let state,student,mode='teacher',page='calendar',active=null,idx=0;const app=document.querySelector('#app'),status=document.querySelector('#status');const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path,body){let r=await fetch('/api/'+path+(student?'?student='+student:''),{method:body?'POST':'GET',headers:{'X-Telegram-Init-Data':tg.initData||'',...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});if(!r.ok)throw Error(await r.text());return r.json()}
 async function load(){state=await api('state');if(!state.admin){mode='student';if(page==='calendar')page='home'}render()}
-function go(p){status.textContent='';page=p;active=null;if(mode==='teacher'&&p!=='history'&&student){student=undefined;load().catch(err);return}render()}function switchMode(){status.textContent='';mode=mode==='teacher'?'student':'teacher';student=mode==='student'?state.me:undefined;page=mode==='teacher'?'calendar':'home';active=null;load().catch(err)}function err(e){status.textContent=e.message;status.className='bad'}function pick(v){student=Number(v);active=null;load().catch(err)}
-let selectedSchedule=null,calendarDate=new Date().toISOString().slice(0,10),range='week',filter='all',sound=localStorage.getItem('sound')!=='off';
+function go(p){status.textContent='';page=p;active=null;if(mode==='teacher'&&p!=='history'&&student){student=undefined;load().catch(err);return}render()}function switchMode(){status.textContent='';mode=mode==='teacher'?'student':'teacher';student=mode==='student'?state.me:undefined;page=mode==='teacher'?'calendar':'home';active=null;load().catch(err)}function err(e){status.textContent=e.message;status.className='bad';let message=document.querySelector('#lesson-editor[open] .editor-error');if(message)message.textContent=e.message}function pick(v){student=Number(v);active=null;load().catch(err)}
+let selectedSchedule=null,filter='all',sound=localStorage.getItem('sound')!=='off';
 const solved=(l,t)=>l.attempts.some(a=>a.task===t.id&&a.correct);const first=l=>{let i=l.tasks.findIndex(t=>!solved(l,t));return i<0?0:i};const count=l=>l.tasks.filter(t=>solved(l,t)).length;
 function openWork(id){status.textContent='';active=id;page='work';idx=first(state.lessons.find(l=>l.id===id));render()}
 function name(id){return state.students.find(s=>s.id===id)?.name||String(id)}
@@ -19,11 +44,181 @@ if(mode==='teacher'){
 }else if(active!==null&&page==='work'){let l=state.lessons.find(x=>x.id===active);if(l){let t=l.tasks[idx];html=`<article><button onclick="go('home')">← Расписание</button><h2>${esc(l.title)}</h2><p>${count(l)} из ${l.tasks.length} решено</p><button onclick="openPDF(${l.id})">Открыть PDF</button><button onclick="idx=-1;render()">Бланк ответов</button><button onclick="idx=first(state.lessons.find(l=>l.id===active));render()">По задачам</button><div class="numbers">${l.tasks.map((t,i)=>`<button class="${solved(l,t)?'right':l.attempts.some(a=>a.task===t.id)?'wrong':''}" onclick="idx=${i};render()">${i+1}</button>`).join('')}</div>${idx<0?l.tasks.map((t,i)=>field(l,t,i)).join(''):t?`${t.image?`<a href="${esc(t.image)}"><img src="${esc(t.image)}"></a>`:'<p>Условие в PDF</p>'}${field(l,t,idx)}<button onclick="idx=Math.max(0,idx-1);render()">←</button><button onclick="idx=Math.min(${l.tasks.length-1},idx+1);render()">Далее →</button>`:''}</article>`}}
 else if(page==='home')html=studentSchedule();else if(page==='materials')html=archiveView(false);else if(page==='detail')html=studentDetail();
 if(mode==='teacher'&&page==='history')html=archiveView(true);
-app.innerHTML=html||'<p>Пока нет занятий.</p>';let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{await api('upload',new FormData(f));selectedSchedule=null;status.textContent='Презентация отправлена';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();try{await api('schedule',Object.fromEntries(new FormData(sf)));selectedSchedule=null;await load()}catch(e){err(e)}}}
+document.body.classList.toggle('journal-page',mode==='teacher'&&page==='calendar');app.innerHTML=html||'<p>Пока нет занятий.</p>';restoreJournal();let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{await api('upload',new FormData(f));clearJournalEditor();status.textContent='Презентация отправлена';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();let button=sf.querySelector('button');button.disabled=true;try{await api('schedule',Object.fromEntries(new FormData(sf)));clearJournalEditor();await load()}catch(e){err(e);button.disabled=false}}}
 function summary(l,teacher){return `<article><h3>${esc(l.title)}</h3><progress max="${l.tasks.length||1}" value="${count(l)}"></progress><p>${count(l)}/${l.tasks.length} · ${l.attempts.length} попыток</p>${teacher?l.attempts.map(a=>`<div class="${a.correct?'ok':'bad'}">${esc(a.task)}: ${esc(a.answer)} ${a.correct?'✓':'×'}</div>`).join(''):`${l.tasks.length?`<button onclick="openWork(${l.id})">Решать</button>`:''}<button onclick="openPDF(${l.id})">PDF</button>`}</article>`}
-let academicYear=new Date().getMonth()<8?new Date().getFullYear()-1:new Date().getFullYear(),journalFilter='all',financeMonth=new Date().toISOString().slice(0,7);
-function calendar(){let x=selectedSchedule,begin=new Date(Date.UTC(academicYear,8,1)),end=new Date(Date.UTC(academicYear+1,7,31));begin.setUTCDate(begin.getUTCDate()-(begin.getUTCDay()+6)%7);let weeks=[];for(let d=new Date(begin);d<=end;d.setUTCDate(d.getUTCDate()+7))weeks.push(d.toISOString().slice(0,10));let slots=state.schedule.filter(s=>s.start.slice(0,10)>=`${academicYear}-09-01`&&s.start.slice(0,10)<=`${academicYear+1}-08-31`&&(journalFilter==='all'||s.student===Number(journalFilter)));let groups={};for(let s of slots){let key=s.series||`${s.student}:${new Date(s.start).getDay()}:${s.start.slice(11)}`;(groups[key]??=[]).push(s)}let groupRows=Object.values(groups).sort((a,b)=>a[0].start.localeCompare(b[0].start));let weekOf=s=>{let d=new Date(s.start.slice(0,10)+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10)};return `<article><h2>Годовой журнал · МСК</h2><div class="toolbar"><button onclick="academicYear--;render()">←</button><b>${academicYear}–${academicYear+1}</b><button onclick="academicYear++;render()">→</button><select onchange="journalFilter=this.value;render()"><option value="all" ${journalFilter==='all'?'selected':''}>Все ученики</option>${options(Number(journalFilter))}</select><button onclick="selectedSchedule=null;render();document.querySelector('#schedule').scrollIntoView()">+ Занятие / серия</button></div><div class="journal"><table><thead><tr><th>Ученик / время</th>${weeks.map(w=>`<th>${w.slice(8)}.${w.slice(5,7)}</th>`).join('')}</tr></thead><tbody>${groupRows.map(g=>`<tr><td>${esc(name(g[0].student))}<br>${esc(g[0].start.slice(11))} · ${g[0].duration} мин</td>${weeks.map(w=>`<td>${g.filter(s=>weekOf(s)===w).map(s=>`<button class="${s.status}" onclick="selectLesson(${s.id});document.querySelector('#schedule').scrollIntoView()">${esc(s.start.slice(8,10)+'.'+s.start.slice(5,7)+' '+s.start.slice(11))}<br>${esc(s.title)}<br>${s.status==='completed'?'✓ '+s.rate+' ₽':s.status==='cancelled'?'Отменено':s.status==='missed'?'Пропущено':'План · '+s.rate+' ₽'}</button>`).join('')}</td>`).join('')}</tr>`).join('')}<tr><td>Начислено</td>${weeks.map(w=>`<td>${slots.filter(s=>weekOf(s)===w&&s.status==='completed').reduce((a,s)=>a+s.rate,0)} ₽</td>`).join('')}</tr></tbody></table></div></article>${x?.status==='planned'?`<article><button class="primary" onclick="page='assign';render()">Завершить и прикрепить PDF</button><button onclick="completeLesson(${x.id})">Проведено без PDF</button><button onclick="markMissed(${x.id})">Пропущено</button><button onclick="cancelLesson(${x.id})">Отменить</button></article>`:''}<article><h2>${x?'Изменить занятие':'Новое занятие / серия'}</h2><form id="schedule"><input type="hidden" name="id" value="${x?.id||''}"><label>Ученик</label><select name="student">${options(x?.student||state.me)}</select><label>Курс</label><select name="course"><option value="ege">ЕГЭ</option><option value="python" ${x?.course==='python'?'selected':''}>Python</option></select><label>Тема</label><input name="title" required value="${esc(x?.title||'Тема не задана')}"><label>Домашка</label><select name="topic">${topics(x?.topic)}</select><label>Дата и время (МСК)</label><input type="datetime-local" name="start" required value="${x?.start||calendarDate+'T15:00'}"><label>Минут</label><input type="number" name="duration" value="${x?.duration||60}" min="1" max="480"><label>Стоимость урока, ₽</label><input type="number" name="rate" min="0" value="${x?.rate||0}">${x?`<label>Применить изменения</label><select name="scope"><option value="one">Только этот урок</option><option value="future">Этот и следующие в серии</option></select>`:`<label>Повторять еженедельно до (для разового оставь пустым)</label><input type="date" name="end" value="${academicYear+1}-06-30">`}<button class="primary" ${x&&x.status!=='planned'?'disabled':''}>Сохранить</button></form></article>`}
-async function completeLesson(id){if(!confirm('Отметить проведённым без отправки PDF?'))return;try{await api('schedule',{id,complete:true});selectedSchedule=null;await load()}catch(e){err(e)}}
+let journalFilter='all',financeMonth=new Date().toISOString().slice(0,7);
+const dayNames=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
+const moscowDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date());
+const isoDay=date=>date.toISOString().slice(0,10);
+const shiftDay=(date,days)=>isoDay(new Date(Date.parse(date+'T00:00:00Z')+days*86400000));
+const weekday=date=>(new Date(date+'T00:00:00Z').getUTCDay()+6)%7;
+const monday=date=>shiftDay(date,-weekday(date));
+const yearOf=date=>Number(date.slice(0,4))-(date.slice(5,7)<'09'?1:0);
+const shortDate=date=>date.slice(8,10)+'.'+date.slice(5,7);
+const money=(value)=>new Intl.NumberFormat('ru-RU').format(value)+' ₽';
+let journalMonth=moscowDate().slice(0,7),journalRange='month',journalStatus='all';
+let journalDraft=null,journalScroll=0,journalFocus=null,journalToday=false;
+let academicYear=yearOf(moscowDate());
+
+function moveJournal(step){
+  if(journalRange==='year') academicYear+=step;
+  else {
+    const next=new Date(Date.UTC(Number(journalMonth.slice(0,4)),Number(journalMonth.slice(5,7))-1+step,1));
+    journalMonth=isoDay(next).slice(0,7);
+    academicYear=yearOf(isoDay(next));
+  }
+  journalScroll=0;
+  render();
+}
+function setJournalRange(value){
+  if(value==='month'&&yearOf(journalMonth+'-01')!==academicYear) journalMonth=academicYear+'-09';
+  journalRange=value;
+  journalScroll=0;
+  render();
+}
+function showToday(){
+  journalMonth=moscowDate().slice(0,7);
+  academicYear=yearOf(moscowDate());
+  journalScroll=0;
+  journalToday=true;
+  render();
+}
+function journalDates(){
+  const first=journalRange==='year'?academicYear+'-09-01':journalMonth+'-01';
+  const after=journalRange==='year'?(academicYear+1)+'-09-01':isoDay(new Date(Date.UTC(Number(first.slice(0,4)),Number(first.slice(5,7)),1)));
+  const weeks=[];
+  for(let week=monday(first);week<after;week=shiftDay(week,7)) weeks.push(week);
+  return {first,after,weeks};
+}
+function journalSlots(first,after){
+  return state.schedule.filter(slot=>slot.start>=first&&slot.start<after&&
+    (journalFilter==='all'||slot.student===Number(journalFilter))&&
+    (journalStatus==='all'||slot.status===journalStatus));
+}
+function journalRows(first,after){
+  const groups=new Map();
+  const yearStart=academicYear+'-09-01',yearEnd=(academicYear+1)+'-09-01';
+  for(const slot of state.schedule){
+    if(journalFilter!=='all'&&slot.student!==Number(journalFilter)) continue;
+    if((slot.start<yearStart||slot.start>=yearEnd)&&(slot.start<first||slot.start>=after)) continue;
+    const date=slot.start.slice(0,10),day=weekday(date),time=slot.start.slice(11,16);
+    const key=[slot.student,slot.course,time,day].join(':');
+    if(!groups.has(key)) groups.set(key,{day,time,slot,cells:new Map()});
+    const row=groups.get(key);
+    if(slot.start>=first&&slot.start<after&&(journalStatus==='all'||slot.status===journalStatus)){
+      if(!row.cells.has(date)) row.cells.set(date,[]);
+      row.cells.get(date).push(slot);
+    }
+  }
+  return [...groups.values()].filter(row=>journalStatus==='all'||row.cells.size)
+    .sort((a,b)=>a.day-b.day||a.time.localeCompare(b.time)||name(a.slot.student).localeCompare(name(b.slot.student),'ru'));
+}
+function calendar(){
+  const {first,after,weeks}=journalDates(),today=moscowDate(),currentWeek=monday(today);
+  const slots=journalSlots(first,after),rows=journalRows(first,after);
+  const totals=new Map();
+  for(const slot of slots){
+    if(slot.status!=='completed') continue;
+    const week=monday(slot.start.slice(0,10));
+    totals.set(week,(totals.get(week)||0)+slot.rate);
+  }
+  const period=journalRange==='year'?`${academicYear}–${academicYear+1}`:
+    new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(first+'T00:00:00Z'));
+  return `<article class="journal-sheet">
+    <div class="journal-heading"><div><h2>Журнал занятий</h2><p>Московское время · ${slots.length} занятий · начислено ${money([...totals.values()].reduce((a,b)=>a+b,0))}</p></div><button class="primary" onclick="newJournalLesson()">+ Занятие</button></div>
+    <div class="journal-tools">
+      <div class="period-control"><button aria-label="Предыдущий период" onclick="moveJournal(-1)">‹</button><strong>${period}</strong><button aria-label="Следующий период" onclick="moveJournal(1)">›</button></div>
+      <button onclick="showToday()">Сегодня</button>
+      <select aria-label="Масштаб журнала" onchange="setJournalRange(this.value)"><option value="month">Месяц</option><option value="year" ${journalRange==='year'?'selected':''}>Учебный год</option></select>
+      <select aria-label="Ученик" onchange="journalFilter=this.value;render()"><option value="all">Все ученики</option>${options(Number(journalFilter))}</select>
+      <select aria-label="Статус занятия" onchange="journalStatus=this.value;render()"><option value="all">Все статусы</option>${['planned','completed','missed','cancelled'].map(value=>`<option value="${value}" ${journalStatus===value?'selected':''}>${statusLabel(value)}</option>`).join('')}</select>
+      <button onclick="exportJournal()">Скачать CSV</button>
+    </div>
+    <div class="journal" aria-label="Таблица занятий" onscroll="journalScroll=this.scrollLeft" onkeydown="journalArrows(event)">
+      <table><thead><tr><th scope="col">Ученик / время</th>${weeks.map(week=>`<th scope="col" ${week===currentWeek?'class="current-week"':''}>${shortDate(week)}–${shortDate(shiftDay(week,6))}</th>`).join('')}</tr></thead>
+      <tbody>${rows.length?dayNames.map((day,index)=>{
+        const dayRows=rows.filter(row=>row.day===index);
+        if(!dayRows.length)return '';
+        return `<tr class="day-row"><th scope="row">${day}</th><td colspan="${weeks.length}"></td></tr>`+dayRows.map(row=>`<tr class="lesson-row"><th scope="row">${esc(name(row.slot.student))}<small>${esc(row.time)} · ${row.slot.duration} мин</small></th>${weeks.map(week=>journalCell(row,shiftDay(week,index),first,after,today)).join('')}</tr>`).join('');
+      }).join(''):`<tr><td class="journal-empty" colspan="${weeks.length+1}">В этом периоде нет строк для выбранных фильтров.</td></tr>`}</tbody>
+      <tfoot><tr><th scope="row">Начислено</th>${weeks.map(week=>`<td>${money(totals.get(week)||0)}</td>`).join('')}</tr></tfoot></table>
+    </div></article>${journalEditor()}`;
+}
+function journalCell(row,date,first,after,today){
+  if(date<first||date>=after)return '<td class="outside-period"></td>';
+  const items=row.cells.get(date)||[];
+  return `<td class="${date===today?'today-cell':''}">${items.length?items.map(slot=>`<button type="button" class="grid-cell ${esc(slot.status)}" data-lesson="${slot.id}" onclick="openJournalLesson(this)"><small>${shortDate(date)} · ${esc(slot.start.slice(11,16))}</small><strong>${esc(slot.title)}</strong><small>${statusLabel(slot.status)}${['planned','completed'].includes(slot.status)?' · '+money(slot.rate):''}</small></button>`).join(''):`<button type="button" class="grid-cell vacant" data-row="${row.slot.id}" data-date="${date}" aria-label="Добавить занятие: ${esc(name(row.slot.student))}, ${shortDate(date)}" onclick="newJournalLesson(this)"><small>${shortDate(date)}</small><span aria-hidden="true">+</span></button>`}</td>`;
+}
+function restoreJournal(){
+  const grid=document.querySelector('.journal');
+  if(!grid)return;
+  grid.scrollLeft=journalScroll;
+  if(journalToday){
+    journalToday=false;
+    const header=grid.querySelector('.current-week');
+    if(header) grid.scrollLeft=Math.max(0,header.offsetLeft-grid.querySelector('th').offsetWidth);
+  }
+  if(journalDraft||selectedSchedule)document.querySelector('#lesson-editor').showModal();
+}
+function journalArrows(event){
+  const button=event.target.closest('.grid-cell');
+  if(!button||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
+  event.preventDefault();
+  const cell=button.closest('td'),row=cell.parentElement;
+  const horizontal=['ArrowLeft','ArrowRight'].includes(event.key);
+  const backward=['ArrowLeft','ArrowUp'].includes(event.key);
+  let next=horizontal?cell:row;
+  const side=backward?'previousElementSibling':'nextElementSibling';
+  while((next=next[side])){
+    const target=horizontal?next:next.classList.contains('lesson-row')?next.cells[cell.cellIndex]:null;
+    const control=target?.querySelector('.grid-cell');
+    if(control){control.focus();break}
+  }
+}
+function openJournalLesson(button){
+  journalFocus='[data-lesson="'+button.dataset.lesson+'"]';
+  selectedSchedule=state.schedule.find(slot=>slot.id===Number(button.dataset.lesson));
+  journalDraft=null;
+  render();
+}
+function newJournalLesson(button){
+  const slot=button&&state.schedule.find(item=>item.id===Number(button.dataset.row));
+  const date=button?.dataset.date||moscowDate();
+  journalFocus=button?'[data-row="'+button.dataset.row+'"][data-date="'+date+'"]':'.journal-heading button';
+  journalDraft={student:slot?.student||(journalFilter==='all'?state.me:Number(journalFilter)),
+    start:date+'T'+(slot?.start.slice(11,16)||'15:00'),duration:slot?.duration,rate:slot?.rate,course:slot?.course};
+  selectedSchedule=null;
+  render();
+}
+function clearJournalEditor(){
+  journalDraft=null;
+  selectedSchedule=null;
+}
+function closeJournalEditor(){
+  clearJournalEditor();
+  render();
+  if(journalFocus)document.querySelector(journalFocus)?.focus({preventScroll:true});
+  journalFocus=null;
+}
+function exportJournal(){
+  const {first,after}=journalDates();
+  const rows=[['Дата','Время (МСК)','Ученик','Тема','Статус','Минут','Стоимость, ₽','Начислено, ₽']];
+  const slots=journalSlots(first,after).sort((a,b)=>a.start.localeCompare(b.start));
+  for(const slot of slots) rows.push([slot.start.slice(0,10),slot.start.slice(11,16),name(slot.student),slot.title,statusLabel(slot.status),slot.duration,slot.rate,slot.status==='completed'?slot.rate:0]);
+  const quote=value=>{
+    const text=String(value);
+    const safe=typeof value==='string'&&/^[\s]*[=+@-]|^[\t\r\n]/.test(text)?"'"+text:text;
+    return '"'+safe.replaceAll('"','""')+'"';
+  };
+  const blob=new Blob(['\uFEFF',rows.map(row=>row.map(quote).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;
+  link.download='Журнал-'+first+'.csv';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function journalEditor(){let x=selectedSchedule;return `<dialog id="lesson-editor" aria-labelledby="editor-title" onclose="closeJournalEditor()"><button class="close-editor" onclick="this.closest('dialog').close()" aria-label="Закрыть">×</button>${x?.status==='planned'?`<article><button class="primary" onclick="page='assign';render()">Завершить и прикрепить PDF</button><button onclick="completeLesson(${x.id})">Проведено без PDF</button><button onclick="markMissed(${x.id})">Пропущено</button><button onclick="cancelLesson(${x.id})">Отменить</button></article>`:''}<article><h2 id="editor-title">${x?'Изменить занятие':'Новое занятие / серия'}</h2><form id="schedule"><p class="editor-error" role="alert"></p><input type="hidden" name="id" value="${x?.id||''}"><label>Ученик</label><select name="student">${options(x?.student||journalDraft?.student||state.me)}</select><label>Курс</label><select name="course"><option value="ege">ЕГЭ</option><option value="python" ${(x?.course||journalDraft?.course)==='python'?'selected':''}>Python</option></select><label>Тема</label><input name="title" required value="${esc(x?.title||'Тема не задана')}"><label>Домашка</label><select name="topic">${topics(x?.topic)}</select><label>Дата и время (МСК)</label><input type="datetime-local" name="start" required value="${esc(x?.start||journalDraft?.start||moscowDate()+'T15:00')}"><label>Минут</label><input type="number" name="duration" value="${x?.duration||journalDraft?.duration||60}" min="1" max="480"><label>Стоимость урока, ₽</label><input type="number" name="rate" min="0" value="${x?.rate??journalDraft?.rate??0}">${x?`<label>Применить изменения</label><select name="scope"><option value="one">Только этот урок</option><option value="future">Этот и следующие в серии</option></select>`:`<label>Повторять еженедельно до (для разового оставь пустым)</label><input type="date" name="end" value="">`}<button class="primary" ${x&&x.status!=='planned'?'disabled':''}>Сохранить</button></form></article></dialog>`}
+async function completeLesson(id){if(!confirm('Отметить проведённым без отправки PDF?'))return;try{await api('schedule',{id,complete:true});clearJournalEditor();await load()}catch(e){err(e)}}
 function financeView(){let ss=state.schedule.filter(s=>s.status==='completed'&&s.start.startsWith(financeMonth)&&!state.students.find(u=>u.id===s.student)?.test);return `<article><h2>Начислено за проведённые уроки</h2><input type="month" value="${financeMonth}" onchange="financeMonth=this.value;render()"><h2>${ss.reduce((a,s)=>a+s.rate,0)} ₽</h2><p>${ss.length} занятий · не подтверждение банковских переводов</p>${state.students.filter(u=>!u.test).map(u=>`<p>${esc(u.name)} · ${ss.filter(s=>s.student===u.id).reduce((a,s)=>a+s.rate,0)} ₽</p>`).join('')}</article>`}
 let detailId=null,archiveSort='new',archiveSearch='';const statusLabel=s=>({planned:'Запланировано',completed:'Проведено',missed:'Пропущено',cancelled:'Отменено'}[s]||s);
 function deadline(l){if(!l?.tasks.length)return '';if(count(l)===l.tasks.length)return '✓ Выполнена';if(!l.deadline)return 'Срок не задан';let n=Math.ceil((new Date(l.deadline+'+03:00')-Date.now())/86400000);return n<0?'Просрочена':n===0?'Сдать сегодня':'Осталось дней: '+n}
@@ -35,10 +230,10 @@ function studentsView(){return `<article><h2>Тестовые ученики</h2
 async function inviteStudent(id){try{let r=await api('invite',{student:id});prompt('Одноразовая ссылка',r.url)}catch(e){err(e)}}
 async function weeklySave(e){e.preventDefault();let d=Object.fromEntries(new FormData(e.target));d.slots=Array.from({length:7},(_,i)=>i).filter(i=>d['day'+i]).map(i=>({day:i,time:d['time'+i]}));try{await api('weekly',d);await load()}catch(e){err(e)}}
 function preview(id){student=id;mode='student';page='home';active=null;load().catch(err)}
-async function markMissed(id){try{await api('schedule',{id,missed:true});selectedSchedule=null;await load()}catch(e){err(e)}}
+async function markMissed(id){try{await api('schedule',{id,missed:true});clearJournalEditor();await load()}catch(e){err(e)}}
 function plansView(){return `<article><h2>Учебные планы</h2><form onsubmit="submitExtra(event,'plan')"><select name="student">${options(state.me)}</select><select name="course"><option value="ege">ЕГЭ</option><option value="python">Python</option></select><input name="topic" required placeholder="Тема"><label><input name="done" type="checkbox" style="width:auto"> Пройдена</label><button class="primary">Сохранить</button></form>${state.plans.map(p=>`<p>${esc(name(p.student))} · ${esc(p.course)} · ${esc(p.topic)} · ${p.done?'✓':'План'}</p>`).join('')}</article>`}
 async function submitExtra(e,path){e.preventDefault();try{let d=Object.fromEntries(new FormData(e.target));if(path==='create_student')d.test=!!d.test;await api(path,d);await load()}catch(e){err(e)}}
-function selectLesson(id){selectedSchedule=state.schedule.find(x=>x.id===id);render()}async function cancelLesson(id){try{await api('schedule',{id,cancel:true});selectedSchedule=null;await load()}catch(e){err(e)}}
+async function cancelLesson(id){try{await api('schedule',{id,cancel:true});clearJournalEditor();await load()}catch(e){err(e)}}
 function field(l,t,i){let a=l.attempts.filter(a=>a.task===t.id).at(-1),ok=solved(l,t),v=ok?l.attempts.find(a=>a.task===t.id&&a.correct).answer:l.drafts?.[t.id]??a?.answer??'';return `<div><label>Задача ${esc(t.id)}</label><input id="a${i}" class="${ok?'right':a&&v===a.answer?'wrong':''}" value="${esc(v)}" ${ok?'disabled':''} placeholder="Ответ" oninput="saveDraft(${l.id},${i},this.value)" onkeydown="if(event.key==='Enter')check(${l.id},${i})">${ok?'<p class="ok">✓ Верно · ответ зафиксирован</p>':`${a&&v===a.answer?'<p class="bad">Неверно. Попробуй ещё раз.</p>':''}<button onclick="check(${l.id},${i})">Проверить</button>`}</div>`}
 let pending={};function saveDraft(id,i,v){let l=state.lessons.find(x=>x.id===id),k=l.tasks[i].id;l.drafts[k]=v;let el=document.querySelector('#a'+i);el?.classList.remove('wrong');el?.parentElement.querySelector('.bad')?.remove();let key=id+':'+k;clearTimeout(pending[key]);pending[key]=setTimeout(()=>api('draft',{lesson:id,task:k,answer:v}).catch(err),300)}
 let busy=false;async function check(id,i){if(busy)return;busy=true;try{let l=state.lessons.find(x=>x.id===id),v=document.querySelector('#a'+i).value;let r=await api('answer',{lesson:id,task:l.tasks[i].id,answer:v});await api('draft',{lesson:id,task:l.tasks[i].id,answer:v});if(sound){tg.HapticFeedback?.notificationOccurred(r.correct?'success':'error');try{let c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=r.correct?660:220;g.gain.value=.05;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.15);o.onended=()=>c.close()}catch{}}await load()}catch(e){err(e)}finally{busy=false}}async function resend(id){try{await api('resend',{lesson:id});status.textContent='PDF отправлен в чат'}catch(e){err(e)}}load().catch(e=>{err(e);if(!tg.initData)app.innerHTML='<article><h2>Вход на сайт</h2><p>Отправь тестовому боту команду /web и открой одноразовую ссылку в браузере.</p></article>'});
