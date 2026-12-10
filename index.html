@@ -100,6 +100,7 @@ progress,input[type=range]{accent-color:var(--accent)}
 .task-image-viewport a{display:block;width:var(--zoom)}
 .task-image-viewport img{display:block;width:100%;height:auto}
 .task-submission{margin:10px 0}
+.task-question{white-space:pre-line;max-width:65ch;color:var(--text);line-height:1.55}
 .app-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px}
 .app-header #title{margin:0}
 #header-controls{display:flex;align-items:center;gap:8px;flex-shrink:0}
@@ -423,7 +424,7 @@ let taskImageZoom=Number(localStorage.getItem('task-image-zoom'))||100;
 function taskCondition(lesson,task){
  const variant=/^(19|20|21)_(\d+)$/.exec(task.id)?.[2];
  const heading=variant?`<h3>Вариант ${variant} · общее условие для № 19–21</h3>`:'';
- if(task.image)return heading+taskImage(task);
+ if(task.image)return heading+taskImage(task)+(task.prompt?`<p class="task-question">${esc(task.prompt)}</p>`:'');
  return heading+(lesson.filename?'<p>Условие в прикреплённом PDF.</p>':'<p>Условие к заданию пока не прикреплено.</p>');
 }
 function taskImage(task){
