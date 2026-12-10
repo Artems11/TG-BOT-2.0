@@ -27,12 +27,27 @@ db.execute("""CREATE TABLE IF NOT EXISTS homework_files(
  PRIMARY KEY(lesson,kind))""")
 db.execute("CREATE TABLE IF NOT EXISTS user_timezones(uid INTEGER PRIMARY KEY, zone TEXT NOT NULL)")
 db.commit()
-BUILD='0.4.2'
+BUILD='0.4.3'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 TIME_ZONES=sorted(zone for zone in available_timezones() if '/' in zone and not zone.startswith(('posix/','right/')))
 TIME_ZONES.insert(0,'UTC')
-BANK=json.loads((ROOT/'bank.json').read_text()); dp=Dispatcher(); bot=None
+BANK=json.loads((ROOT/'bank.json').read_text())
+GAME_NUMBERS=(19,20,21)
+GAME_TOPICS=tuple(f'№ {number}' for number in GAME_NUMBERS)
+GAME_COMBINED='№ 19–21'
+game_variants=sorted({variant for topic in GAME_TOPICS for variant in BANK[topic]},key=int)
+BANK[GAME_COMBINED]={
+ f'{number}_{variant}':BANK[topic][variant]
+ for variant in game_variants
+ for number,topic in zip(GAME_NUMBERS,GAME_TOPICS)
+ if variant in BANK[topic]
+}
+ASSIGNABLE_TOPICS=[
+ GAME_COMBINED if topic==GAME_TOPICS[0] else topic
+ for topic in BANK if topic not in (*GAME_TOPICS[1:],GAME_COMBINED)
+]
+dp=Dispatcher(); bot=None
 
 def rows(sql,*args): return [dict(r) for r in db.execute(sql,args)]
 def write(sql,*args): c=db.execute(sql,args);db.commit();return c.lastrowid
@@ -120,7 +135,7 @@ async def plan(r):
 async def state(r):
  u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course FROM lessons WHERE student=? ORDER BY id DESC',s)
  for l in ls:
-  l['files']={x['kind']:x['filename'] for x in rows('SELECT kind,filename FROM homework_files WHERE lesson=?',l['id'])}; l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}; l['tasks']=[{'id':k,'image':v.get('image')} for k,v in BANK.get(l['topic'],{}).items()]; l['attempts']=rows('SELECT task,answer,correct FROM attempts WHERE lesson=? ORDER BY id',l['id'])
+  l['files']={x['kind']:x['filename'] for x in rows('SELECT kind,filename FROM homework_files WHERE lesson=?',l['id'])}; l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}; l['tasks']=[{'id':k,'image':v.get('image'),'multiline':'\n' in v['answer']} for k,v in BANK.get(l['topic'],{}).items()]; l['attempts']=rows('SELECT task,answer,correct FROM attempts WHERE lesson=? ORDER BY id',l['id'])
  schedule_rows=rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course FROM schedule WHERE student=? ORDER BY start',s)
  zone=time_zone(s if r.query.get('preview')=='1' else u)
  if zone!=MSK:
@@ -129,7 +144,7 @@ async def state(r):
   for slot in schedule_rows:
    slot['instant']=datetime.fromisoformat(slot['start']).replace(tzinfo=MSK).isoformat()
    slot['start']=local_time(slot['start'],zone).isoformat(timespec='minutes')
- return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':list(BANK),'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone':zone.key,'timezones':TIME_ZONES, 'year_end':year_end()})
+ return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone':zone.key,'timezones':TIME_ZONES, 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
