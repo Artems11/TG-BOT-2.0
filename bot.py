@@ -26,7 +26,7 @@ db.execute("""CREATE TABLE IF NOT EXISTS homework_files(
  lesson INTEGER NOT NULL, kind TEXT NOT NULL, filename TEXT NOT NULL, content BLOB NOT NULL,
  PRIMARY KEY(lesson,kind))""")
 db.commit()
-BUILD='0.4.0'
+BUILD='0.4.1'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 BANK=json.loads((ROOT/'bank.json').read_text()); dp=Dispatcher(); bot=None
@@ -276,10 +276,13 @@ async def submit_homework_file(r):
  form=await r.post()
  try:lid=int(form.get('lesson',''))
  except ValueError:raise web.HTTPBadRequest(text='Выберите домашнее задание')
- if not rows('SELECT id FROM lessons WHERE id=? AND student=?',lid,st):raise web.HTTPNotFound()
+ lessons=rows('SELECT topic FROM lessons WHERE id=? AND student=?',lid,st)
+ if not lessons:raise web.HTTPNotFound()
+ task=str(form.get('task',''))
+ if task not in BANK.get(lessons[0]['topic'],{}):raise web.HTTPBadRequest(text='Выберите номер задания')
  attachment=read_homework_file(form.get('attachment'))
  if not attachment:raise web.HTTPBadRequest(text='Выберите файл')
- write('INSERT OR REPLACE INTO homework_files VALUES (?,?,?,?)',lid,'submission',*attachment)
+ write('INSERT OR REPLACE INTO homework_files VALUES (?,?,?,?)',lid,'submission:'+task,*attachment)
  return web.json_response({'ok':True})
 
 async def download_homework_file(r):
@@ -293,6 +296,17 @@ async def download_homework_file(r):
  return web.Response(body=item['content'],content_type='application/octet-stream',
   headers={'Content-Disposition':content_disposition_header('attachment',filename=item['filename']),
            'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'})
+
+async def unschedule_student(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ data=await r.json()
+ try:st=int(data['student'])
+ except (KeyError,ValueError,TypeError):raise web.HTTPBadRequest()
+ if not rows('SELECT id FROM users WHERE id=?',st):raise web.HTTPNotFound()
+ async with upload_lock:
+  with db:
+   removed=db.execute("DELETE FROM schedule WHERE student=? AND status='planned' AND lesson IS NULL",(st,)).rowcount
+ return web.json_response({'ok':True,'removed':removed})
 
 async def reset_students(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
@@ -326,14 +340,17 @@ async def pdf(r):
  u=auth(r);st=student(r,u);ls=rows('SELECT * FROM lessons WHERE id=? AND student=?',int(r.query['lesson']),st)
  if not ls:raise web.HTTPForbidden()
  l=ls[0]
- if l['localfile'] and (DATA/l['localfile']).is_file():return web.FileResponse(DATA/l['localfile'],headers={'Cache-Control':'private, no-store','Content-Type':'application/pdf'})
+ filename=l['filename'] or l['title']+'.pdf'
+ headers={'Cache-Control':'private, no-store',
+          'Content-Disposition':content_disposition_header('attachment',filename=filename)}
+ if l['localfile'] and (DATA/l['localfile']).is_file():return web.FileResponse(DATA/l['localfile'],headers={**headers,'Content-Type':'application/pdf'})
  if not l['file']:raise web.HTTPNotFound()
  import io
- buf=io.BytesIO();await bot.download(l['file'],destination=buf);return web.Response(body=buf.getvalue(),content_type='application/pdf',headers={'Cache-Control':'private, no-store'})
+ buf=io.BytesIO();await bot.download(l['file'],destination=buf);return web.Response(body=buf.getvalue(),content_type='application/pdf',headers=headers)
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 def create_app():
  app=web.Application(client_max_size=30*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.post('/api/reset_students',reset_students),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def main():
