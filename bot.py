@@ -27,7 +27,7 @@ db.execute("""CREATE TABLE IF NOT EXISTS homework_files(
  PRIMARY KEY(lesson,kind))""")
 db.execute("CREATE TABLE IF NOT EXISTS user_timezones(uid INTEGER PRIMARY KEY, zone TEXT NOT NULL)")
 db.commit()
-BUILD='0.4.4'
+BUILD='0.4.5'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 TIME_ZONES=sorted(zone for zone in available_timezones() if '/' in zone and not zone.startswith(('posix/','right/')))
@@ -47,6 +47,8 @@ ASSIGNABLE_TOPICS=[
  GAME_COMBINED if topic==GAME_TOPICS[0] else topic
  for topic in BANK if topic not in (*GAME_TOPICS[1:],GAME_COMBINED)
 ]
+HOMEWORK_DATA=ROOT/'homework_data'
+HOMEWORK_MATERIALS={task['material'] for tasks in BANK.values() for task in tasks.values() if task.get('material')}
 dp=Dispatcher(); bot=None
 
 def rows(sql,*args): return [dict(r) for r in db.execute(sql,args)]
@@ -135,7 +137,7 @@ async def plan(r):
 async def state(r):
  u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course FROM lessons WHERE student=? ORDER BY id DESC',s)
  for l in ls:
-  l['files']={x['kind']:x['filename'] for x in rows('SELECT kind,filename FROM homework_files WHERE lesson=?',l['id'])}; l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}; l['tasks']=[{'id':k,'image':v.get('image'),'prompt':v.get('prompt'),'multiline':'\n' in v['answer']} for k,v in BANK.get(l['topic'],{}).items()]; l['attempts']=rows('SELECT task,answer,correct FROM attempts WHERE lesson=? ORDER BY id',l['id'])
+  l['files']={x['kind']:x['filename'] for x in rows('SELECT kind,filename FROM homework_files WHERE lesson=?',l['id'])}; l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}; l['tasks']=[{'id':k,'image':v.get('image'),'prompt':v.get('prompt'),'material':v.get('material'),'multiline':'\n' in v['answer']} for k,v in BANK.get(l['topic'],{}).items()]; l['attempts']=rows('SELECT task,answer,correct FROM attempts WHERE lesson=? ORDER BY id',l['id'])
  schedule_rows=rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course FROM schedule WHERE student=? ORDER BY start',s)
  zone=time_zone(s if r.query.get('preview')=='1' else u)
  if zone!=MSK:
@@ -349,6 +351,16 @@ async def submit_homework_file(r):
  write('INSERT OR REPLACE INTO homework_files VALUES (?,?,?,?)',lid,'submission:'+task,*attachment)
  return web.json_response({'ok':True})
 
+async def homework_material(r):
+ filename=r.match_info['filename']
+ if filename not in HOMEWORK_MATERIALS:raise web.HTTPNotFound()
+ return web.FileResponse(HOMEWORK_DATA/filename,headers={
+  'Content-Type':'application/octet-stream',
+  'Content-Disposition':content_disposition_header('attachment',filename=filename,quote_fields=False),
+  'Access-Control-Allow-Origin':'https://web.telegram.org',
+  'X-Content-Type-Options':'nosniff',
+ })
+
 async def download_homework_file(r):
  uid=auth(r);st=student(r,uid)
  try:lid=int(r.query.get('lesson',''))
@@ -415,7 +427,7 @@ async def pdf(r):
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 def create_app():
  app=web.Application(client_max_size=30*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def main():

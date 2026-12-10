@@ -100,6 +100,7 @@ progress,input[type=range]{accent-color:var(--accent)}
 .task-image-viewport a{display:block;width:var(--zoom)}
 .task-image-viewport img{display:block;width:100%;height:auto}
 .task-submission{margin:10px 0}
+.task-material{margin:8px 0}.task-material a{display:inline-block;padding:8px 12px;border:1px solid var(--line);border-radius:7px}.task-material a:hover{border-color:var(--focus)}
 .task-question{white-space:pre-line;max-width:65ch;color:var(--text);line-height:1.55}
 .app-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px}
 .app-header #title{margin:0}
@@ -601,6 +602,21 @@ async function markMissed(id){try{await api('schedule',{id,missed:true});clearJo
 function plansView(){return `<article><h2>Учебные планы</h2><form onsubmit="submitExtra(event,'plan')"><select name="student">${options(state.me)}</select><select name="course"><option value="ege">ЕГЭ</option><option value="python">Python</option></select><input name="topic" required placeholder="Тема"><label><input name="done" type="checkbox" style="width:auto"> Пройдена</label><button class="primary">Сохранить</button></form>${state.plans.map(p=>`<p>${esc(name(p.student))} · ${esc(p.course)} · ${esc(p.topic)} · ${p.done?'✓':'План'}</p>`).join('')}</article>`}
 async function submitExtra(e,path){e.preventDefault();try{let d=Object.fromEntries(new FormData(e.target));if(path==='create_student')d.test=!!d.test;await api(path,d);await load()}catch(e){err(e)}}
 async function cancelLesson(id){try{await api('schedule',{id,cancel:true});clearJournalEditor();await load()}catch(e){err(e)}}
+function materialLink(task){
+ if(!task.material)return '';
+ return `<p class="task-material"><a href="/homework-material/${encodeURIComponent(task.material)}"
+  download="${esc(task.material)}" onclick="downloadMaterial(event,this)">Скачать ${esc(task.material)}</a></p>`;
+}
+function downloadMaterial(event,link){
+ if(!tg.initData||!tg.isVersionAtLeast?.('8.0')||typeof tg.downloadFile!=='function')return;
+ try{
+  tg.downloadFile({url:link.href,file_name:link.download});
+  event.preventDefault();
+ }catch{
+  // The download link remains usable when the Telegram bridge is unavailable.
+ }
+}
+
 function field(lesson,task,index){
  const attempt=lesson.attempts.filter(item=>item.task===task.id).at(-1);
  const correct=solved(lesson,task);
@@ -609,7 +625,7 @@ function field(lesson,task,index){
  const attributes=`id="a${index}" class="${correct?'right':wrong?'wrong':''}" ${correct?'disabled':''} placeholder="Ответ" oninput="saveDraft(${lesson.id},${index},this.value)"`;
  const answer=task.multiline?`<textarea ${attributes} rows="4">${esc(value)}</textarea>`:
   `<input ${attributes} value="${esc(value)}" onkeydown="if(event.key==='Enter')check(${lesson.id},${index})">`;
- return `<div><label for="a${index}">Задача ${esc(task.id)}</label>${answer}
+ return `<div><label for="a${index}">Задача ${esc(task.id)}</label>${materialLink(task)}${answer}
   ${correct?'<p class="ok">✓ Верно · ответ зафиксирован</p>':`${wrong?'<p class="bad">Неверно. Попробуй ещё раз.</p>':''}<button onclick="check(${lesson.id},${index})">Проверить</button>`}
   ${taskSubmission(lesson,task)}</div>`;
 }

@@ -20,14 +20,14 @@
     "8": {"answer": "xwzy", "image": "/static/homework/2_8.webp"}
   },
   "№ 3": {
-    "1": {"answer": "513000", "image": "/static/homework/3_1.webp"},
-    "2": {"answer": "371455", "image": "/static/homework/3_2.webp"},
-    "3": {"answer": "4500", "image": "/static/homework/3_3.webp"},
-    "4": {"answer": "1318", "image": "/static/homework/3_4.webp"},
-    "5": {"answer": "989", "image": "/static/homework/3_5.webp"},
-    "6": {"answer": "17800", "image": "/static/homework/3_6.webp"},
-    "7": {"answer": "8400", "image": "/static/homework/3_7.webp"},
-    "8": {"answer": "7500", "image": "/static/homework/3_8.webp"}
+    "1": {"answer": "513000", "image": "/static/homework/3_1.webp", "material": "3_1.xls"},
+    "2": {"answer": "371455", "image": "/static/homework/3_2.webp", "material": "3_2.xlsx"},
+    "3": {"answer": "4500", "image": "/static/homework/3_3.webp", "material": "3_3.xlsx"},
+    "4": {"answer": "1318", "image": "/static/homework/3_4.webp", "material": "3_4.xls"},
+    "5": {"answer": "989", "image": "/static/homework/3_5.webp", "material": "3_5.xlsx"},
+    "6": {"answer": "17800", "image": "/static/homework/3_6.webp", "material": "3_6.xls"},
+    "7": {"answer": "8400", "image": "/static/homework/3_7.webp", "material": "3_7.ods"},
+    "8": {"answer": "7500", "image": "/static/homework/3_8.webp", "material": "3_8.ods"}
   },
   "№ 4": {
     "1": {"answer": "8", "image": "/static/homework/4_1.webp"},
@@ -90,24 +90,24 @@
     "8": {"answer": "1944", "image": "/static/homework/8_8.webp"}
   },
   "№ 9": {
-    "1": {"answer": "1980", "image": "/static/homework/9_1.webp"},
-    "2": {"answer": "1321", "image": "/static/homework/9_2.webp"},
-    "3": {"answer": "1595", "image": "/static/homework/9_3.webp"},
-    "4": {"answer": "652", "image": "/static/homework/9_4.webp"},
-    "5": {"answer": "293", "image": "/static/homework/9_5.webp"},
-    "6": {"answer": "1", "image": "/static/homework/9_6.webp"},
-    "7": {"answer": "128", "image": "/static/homework/9_7.webp"},
-    "8": {"answer": "274725", "image": "/static/homework/9_8.webp"}
+    "1": {"answer": "1980", "image": "/static/homework/9_1.webp", "material": "9_1.xlsx"},
+    "2": {"answer": "1321", "image": "/static/homework/9_2.webp", "material": "9_2.xlsx"},
+    "3": {"answer": "1595", "image": "/static/homework/9_3.webp", "material": "9_3.xlsx"},
+    "4": {"answer": "652", "image": "/static/homework/9_4.webp", "material": "9_4.xlsx"},
+    "5": {"answer": "293", "image": "/static/homework/9_5.webp", "material": "9_5.xlsx"},
+    "6": {"answer": "1", "image": "/static/homework/9_6.webp", "material": "9_6.xlsx"},
+    "7": {"answer": "128", "image": "/static/homework/9_7.webp", "material": "9_7.xlsx"},
+    "8": {"answer": "274725", "image": "/static/homework/9_8.webp", "material": "9_8.xlsx"}
   },
   "№ 10": {
-    "1": {"answer": "11", "image": "/static/homework/10_1.webp"},
-    "2": {"answer": "18", "image": "/static/homework/10_2.webp"},
-    "3": {"answer": "115", "image": "/static/homework/10_3.webp"},
-    "4": {"answer": "97", "image": "/static/homework/10_4.webp"},
-    "5": {"answer": "42", "image": "/static/homework/10_5.webp"},
-    "6": {"answer": "24", "image": "/static/homework/10_6.webp"},
-    "7": {"answer": "8", "image": "/static/homework/10_7.webp"},
-    "8": {"answer": "69", "image": "/static/homework/10_8.webp"}
+    "1": {"answer": "11", "image": "/static/homework/10_1.webp", "material": "10_1.doc"},
+    "2": {"answer": "18", "image": "/static/homework/10_2.webp", "material": "10_2.doc"},
+    "3": {"answer": "115", "image": "/static/homework/10_3.webp", "material": "10_3.doc"},
+    "4": {"answer": "97", "image": "/static/homework/10_4.webp", "material": "10_4.docx"},
+    "5": {"answer": "42", "image": "/static/homework/10_5.webp", "material": "10_5.odt"},
+    "6": {"answer": "24", "image": "/static/homework/10_6.webp", "material": "10_6.doc"},
+    "7": {"answer": "8", "image": "/static/homework/10_7.webp", "material": "10_7.odt"},
+    "8": {"answer": "69", "image": "/static/homework/10_8.webp", "material": "10_8.docx"}
   },
   "№ 11": {
     "1": {"answer": "5", "image": "/static/homework/11_1.webp"},
@@ -177,24 +177,24 @@
     "8": {"answer": "12114", "image": "/static/homework/16_8.webp"}
   },
   "№ 17": {
-    "1": {"answer": "113 168437", "image": "/static/homework/17_1.webp"},
-    "2": {"answer": "6315 84523", "image": "/static/homework/17_2.webp"},
-    "3": {"answer": "1218 98843364", "image": "/static/homework/17_3.webp"},
-    "4": {"answer": "1032 285423", "image": "/static/homework/17_4.webp"},
-    "5": {"answer": "68 306", "image": "/static/homework/17_5.webp"},
-    "6": {"answer": "87 184328", "image": "/static/homework/17_6.webp"},
-    "7": {"answer": "2508 104796", "image": "/static/homework/17_7.webp"},
-    "8": {"answer": "29278 19860", "image": "/static/homework/17_8.webp"}
+    "1": {"answer": "113 168437", "image": "/static/homework/17_1.webp", "material": "17_1.txt"},
+    "2": {"answer": "6315 84523", "image": "/static/homework/17_2.webp", "material": "17_2.txt"},
+    "3": {"answer": "1218 98843364", "image": "/static/homework/17_3.webp", "material": "17_3.txt"},
+    "4": {"answer": "1032 285423", "image": "/static/homework/17_4.webp", "material": "17_4.txt"},
+    "5": {"answer": "68 306", "image": "/static/homework/17_5.webp", "material": "17_5.txt"},
+    "6": {"answer": "87 184328", "image": "/static/homework/17_6.webp", "material": "17_6.txt"},
+    "7": {"answer": "2508 104796", "image": "/static/homework/17_7.webp", "material": "17_7.txt"},
+    "8": {"answer": "29278 19860", "image": "/static/homework/17_8.webp", "material": "17_8.txt"}
   },
   "№ 18": {
-    "1": {"answer": "2300 897", "image": "/static/homework/18_1.webp"},
-    "2": {"answer": "1608 767", "image": "/static/homework/18_2.webp"},
-    "3": {"answer": "2676 195", "image": "/static/homework/18_3.webp"},
-    "4": {"answer": "2598 803", "image": "/static/homework/18_4.webp"},
-    "5": {"answer": "2664 738", "image": "/static/homework/18_5.webp"},
-    "6": {"answer": "477 2282", "image": "/static/homework/18_6.webp"},
-    "7": {"answer": "2207 1035", "image": "/static/homework/18_7.webp"},
-    "8": {"answer": "2320 860", "image": "/static/homework/18_8.webp"}
+    "1": {"answer": "2300 897", "image": "/static/homework/18_1.webp", "material": "18_1.xlsx"},
+    "2": {"answer": "1608 767", "image": "/static/homework/18_2.webp", "material": "18_2.xlsx"},
+    "3": {"answer": "2676 195", "image": "/static/homework/18_3.webp", "material": "18_3.xlsx"},
+    "4": {"answer": "2598 803", "image": "/static/homework/18_4.webp", "material": "18_4.xlsx"},
+    "5": {"answer": "2664 738", "image": "/static/homework/18_5.webp", "material": "18_5.xlsx"},
+    "6": {"answer": "477 2282", "image": "/static/homework/18_6.webp", "material": "18_6.xlsx"},
+    "7": {"answer": "2207 1035", "image": "/static/homework/18_7.webp", "material": "18_7.xlsx"},
+    "8": {"answer": "2320 860", "image": "/static/homework/18_8.webp", "material": "18_8.xlsx"}
   },
   "№ 19": {
     "1": {"answer": "41", "image": "/static/homework/19-21_1.webp", "prompt": "Укажите минимальное значение S, при котором Петя не может выиграть за один ход, но при любом ходе Пети Ваня может выиграть своим первым ходом."},
@@ -218,14 +218,14 @@
     "5": {"answer": "16", "image": "/static/homework/19-21_5.webp", "prompt": "Для игры, описанной в задании 19, найдите наибольшее значение S, при котором одновременно выполняются два условия:\n- у Вани есть выигрышная стратегия, позволяющая ему выиграть первым или вторым ходом при любой игре Пети;\n- у Вани нет стратегии, которая позволит ему гарантированно выиграть первым ходом."}
   },
   "№ 22": {
-    "1": {"answer": "307", "image": "/static/homework/22_1.webp"},
-    "2": {"answer": "51", "image": "/static/homework/22_2.webp"},
-    "3": {"answer": "13", "image": "/static/homework/22_3.webp"},
-    "4": {"answer": "15", "image": "/static/homework/22_4.webp"},
-    "5": {"answer": "4", "image": "/static/homework/22_5.webp"},
-    "6": {"answer": "14", "image": "/static/homework/22_6.webp"},
-    "7": {"answer": "7", "image": "/static/homework/22_7.webp"},
-    "8": {"answer": "10", "image": "/static/homework/22_8.webp"}
+    "1": {"answer": "307", "image": "/static/homework/22_1.webp", "material": "22_1.xlsx"},
+    "2": {"answer": "51", "image": "/static/homework/22_2.webp", "material": "22_2.xlsx"},
+    "3": {"answer": "13", "image": "/static/homework/22_3.webp", "material": "22_3.xlsx"},
+    "4": {"answer": "15", "image": "/static/homework/22_4.webp", "material": "22_4.xlsx"},
+    "5": {"answer": "4", "image": "/static/homework/22_5.webp", "material": "22_5.xlsx"},
+    "6": {"answer": "14", "image": "/static/homework/22_6.webp", "material": "22_6.xlsx"},
+    "7": {"answer": "7", "image": "/static/homework/22_7.webp", "material": "22_7.xlsx"},
+    "8": {"answer": "10", "image": "/static/homework/22_8.webp", "material": "22_8.xlsx"}
   },
   "№ 23": {
     "1": {"answer": "36", "image": "/static/homework/23_1.webp"},
