@@ -142,25 +142,25 @@ progress,input[type=range]{accent-color:var(--accent)}
 .progress-tasks span{border:1px solid var(--line);border-radius:5px;padding:3px 5px}
 .progress-tasks .task-done{background:var(--done);color:var(--success)}
 @media(max-width:680px){.game-variant-slides,.game-answer-grid{grid-template-columns:1fr}}
+.homework-debt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding:7px 0}
+.homework-debt small{margin-right:auto}.template-answer{display:grid;grid-template-columns:100px minmax(0,1fr) auto;gap:8px;align-items:start}
+.template-answer button{margin-top:19px}
+.exam-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(33px,1fr));gap:4px;margin:10px 0 16px}
+.exam-strip span{border:1px solid var(--line);border-radius:5px;text-align:center;padding:5px 2px}
+.exam-strip .done{background:var(--done);color:var(--success)}.exam-strip .partial{background:var(--miss)}
+.structured-answer table{width:100%;border-collapse:collapse;table-layout:fixed;margin:5px 0}
+.structured-answer th,.structured-answer td{padding:3px 4px;border:1px solid var(--line);font-size:13px;text-align:center}
+.structured-answer th:first-child{width:20%;overflow-wrap:anywhere}
+.structured-answer input{margin:0;padding:7px;min-width:0}
+.answer-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:6px 0}
 </style><main><header class="app-header"><h1 id="title">Кабинет</h1><div id="header-controls"></div></header><div id="status"></div><div id="app"></div></main><nav id="nav"></nav><script>
 const pendingSlot=slot=>slot?.status==='planned'||slot?.status==='rescheduled';
-function applyLessonTopic(select){
- const title=select.form.elements.title;
- if(select.value&&(!title.value||title.value==='Тема не задана'||title.value===title.dataset.autoTopic)){
-  title.value=select.value;
-  title.dataset.autoTopic=select.value;
- }
-}
-function lessonTopicField(value){
- return `<label>Тема урока<select name="lesson_topic" onchange="applyLessonTopic(this)">${topics(value,'Своя тема')}</select></label>`;
-}
 function assignmentForm(slot){
  return `<article><h2>Завершить занятие</h2><form id="upload">
  <input type="hidden" name="schedule" value="${slot?.id||''}">
  <label>Ученик<select name="student" ${slot?'disabled':''}>${options(slot?.student||student||state.me)}</select></label>
  ${slot?`<input type="hidden" name="student" value="${slot.student}">`:''}
- ${lessonTopicField(slot?.lesson_topic)}
- <label>Название урока<input name="title" value="${esc(slot?.title||'')}" data-auto-topic="${esc(slot?.lesson_topic||'')}" required></label>
+ ${lessonTopicField(slot?.lesson_topic,slot?.title)}
  <label>Комментарий<textarea name="note"></textarea></label>
  <label>PDF урока (необязательно)<input name="pdf" type="file" accept="application/pdf"></label>
  <label class="inline-check"><input type="checkbox" name="has_homework" value="1" ${slot?.topic?'checked':''} onchange="this.form.elements.homework_options.hidden=!this.checked;this.form.elements.homework_options.disabled=!this.checked"> Назначить домашку</label>
@@ -207,7 +207,7 @@ function gameWork(lesson){
   const group=variants.get(value),solvedCount=group.filter(task=>solved(lesson,task)).length;
   return `<button class="${solvedCount===group.length?'right':''}" aria-current="${value===variant}" onclick="selectGameVariant(${value})">Вариант ${value} · ${solvedCount}/${group.length}</button>`;
  }).join('')}</div>
- <h3>Вариант ${variant} · задания 19–21</h3>${taskImage(tasks[0],tasks[0].questions_image)}
+ <h3>Вариант ${variant} · задания 19–21</h3>${homeworkPdfButton(lesson)}${tasks[0].image?taskImage(tasks[0],tasks[0].questions_image):''}
  <div class="game-answer-grid">${tasks.map(task=>field(lesson,task,lesson.tasks.indexOf(task))).join('')}</div>
  <div><button onclick="selectGameVariant(${keys[position-1]||variant})" ${position===0?'disabled':''}>← Вариант</button>
  <button onclick="selectGameVariant(${keys[position+1]||variant})" ${position===keys.length-1?'disabled':''}>Следующий вариант →</button></div>
@@ -217,22 +217,9 @@ function selectGameVariant(variant){
  idx=state.lessons.find(lesson=>lesson.id===active).tasks.findIndex(task=>task.variant===variant);
  render();
 }
-function editPresentation(lesson){
- return `<details class="presentation-edit"><summary>${lesson.filename?'Заменить PDF':'Прикрепить PDF'}</summary>
- <form onsubmit="savePresentation(event,${lesson.id})"><label>Презентация до 19 МБ<input type="file" name="pdf" accept="application/pdf" required></label>
- <button class="primary">Сохранить PDF</button></form></details>`;
-}
-async function savePresentation(event,id){
- event.preventDefault();
- const form=event.currentTarget,data=new FormData(form);
- data.set('lesson',id);
- await savePupilChange('replace_pdf',data,form.querySelector('button'),()=>{
-  status.className='ok';status.textContent='Презентация сохранена в кабинете';
- });
-}
 function answersView(){
  const pupils=state.students.filter(profile=>!state.admin_ids.includes(profile.id));
- const lessons=state.lessons.filter(lesson=>lesson.has_homework&&(lesson.tasks.length||Object.keys(lesson.files).length));
+ const lessons=state.lessons.filter(lesson=>lesson.has_homework&&(lesson.tasks.length||lesson.homework_filename||Object.keys(lesson.files).length));
  return `<article><h2>Ответы учеников</h2>
  <label>Ученик<select onchange="pick(this.value)" ${pupils.length?'':'disabled'}>
  <option value="" ${student?'':'selected'}>Выберите ученика</option>${pupils.map(profile=>`<option value="${profile.id}" ${profile.id===student?'selected':''}>${esc(profile.name)}</option>`).join('')}</select></label>
@@ -259,19 +246,182 @@ function progressView(){
    solvedByTopic.get(topic).add(id);
   }
  }
- const catalog=Object.entries(state.catalog);
+ const allKeys=new Map(Object.entries(state.catalog).map(([topic,keys])=>[topic,new Set(keys)]));
+ for(const [topic,keys] of solvedByTopic)for(const key of keys)allKeys.get(topic)?.add(key);
+ const catalog=[...allKeys].map(([topic,keys])=>[topic,[...keys]]);
  const amount=catalog.reduce((sum,[topic])=>sum+(solvedByTopic.get(topic)?.size||0),0);
  const total=catalog.reduce((sum,[,keys])=>sum+keys.length,0);
  return `<article><h2>Мой прогресс</h2><p>Пройдено тем: ${covered.size} · Решено заданий: ${amount} из ${total}</p>
- <progress max="${total||1}" value="${amount}" aria-label="Решённые задания"></progress>
+ ${examProgressStrip()}
  <div class="progress-topics">${catalog.map(([topic,keys])=>{
   const done=solvedByTopic.get(topic)||new Set();
   return `<details class="topic-progress ${covered.has(topic)?'topic-covered':''}"><summary>
-   <strong>${esc(topic)}</strong><small>${covered.has(topic)?'Тема пройдена':'Тема не отмечена'} · ${done.size}/${keys.length}</small></summary>
+   <strong>${esc(topic)}</strong><small>${covered.has(topic)?'Тема пройдена':'Тема не отмечена'} · ${keys.length?done.size+'/'+keys.length:'нет заданий'}</small></summary>
    <div class="progress-tasks">${keys.map(key=>`<span class="${done.has(key)?'task-done':''}" aria-label="Задание ${esc(key)}: ${done.has(key)?'решено':'ещё не решено'}">${esc(key)}${done.has(key)?' ✓':''}</span>`).join('')}</div>
   </details>`;
  }).join('')}</div>
  ${[...covered].some(topic=>!state.catalog[topic])?`<h3>Другие пройденные темы</h3><ul>${[...covered].filter(topic=>!state.catalog[topic]).map(topic=>`<li>${esc(topic)}</li>`).join('')}</ul>`:''}</article>`;
+}
+let homeworkTemplates=null,editingTemplate='';
+function activeHomework(){
+ const open=state.lessons.filter(lesson=>lesson.has_homework&&
+  (lesson.tasks.length?count(lesson)<lesson.tasks.length:!lesson.files?.submission&&!!(lesson.homework_filename||lesson.filename||lesson.files?.assignment)));
+ open.sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||b.id-a.id);
+ return `<article><h2>Текущая домашка</h2>${open.length?open.map(lesson=>`<section class="homework-debt">
+ <strong>${esc(lesson.title)}</strong><small>${esc(deadline(lesson))}${lesson.tasks.length?` · Решено ${count(lesson)}/${lesson.tasks.length}`:''}</small>
+ <button onclick="openStudentHomework(${lesson.id})">${lesson.tasks.length?'Открыть задания':'Открыть домашку'}</button>
+ </section>`).join(''):'<p>Невыполненных заданий нет.</p>'}</article>`;
+}
+let activeHomeworkDetail=null;
+function openStudentHomework(id){
+ const lesson=state.lessons.find(item=>item.id===id);
+ if(lesson.tasks.length){openWork(id);return}
+ activeHomeworkDetail=id;
+ go('homework-detail');
+}
+function homeworkDetail(){
+ const lesson=state.lessons.find(item=>item.id===activeHomeworkDetail);
+ return lesson?`<button onclick="go('home')">← Расписание</button>${summary(lesson,false)}`:'';
+}
+async function openTemplates(){
+ go('templates');
+ try{
+  homeworkTemplates=await api('templates');
+  if(!Object.hasOwn(homeworkTemplates,editingTemplate))editingTemplate=state.topics[0];
+  if(page==='templates')render();
+ }catch(error){err(error)}
+}
+function templateView(){
+ if(!homeworkTemplates)return '<article><h2>Шаблоны домашки</h2><p>Загрузка…</p></article>';
+ const template=homeworkTemplates[editingTemplate];
+ return `<article><h2>Шаблоны домашки</h2>
+ <label for="template-topic">Тема</label><select id="template-topic" onchange="editingTemplate=this.value;render()">
+ ${state.topics.map(topic=>`<option ${topic===editingTemplate?'selected':''}>${esc(topic)}</option>`).join('')}</select>
+ <p>Новые выдачи получат этот PDF и эти ответы. Открытые ранее домашки сохранят свою версию.</p>
+ ${template.filename?`<button onclick="downloadTemplate()">Открыть ${esc(template.filename)}</button>`:'<p>Используются встроенные условия, если они есть в банке.</p>'}
+ <form id="template-form" onsubmit="saveTemplate(event)">
+ <label>Новый PDF с условиями<input type="file" name="pdf" accept="application/pdf"></label>
+ <p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
+ <div id="template-answers">${Object.entries(template.answers).map(([id,value])=>templateAnswerRow(id,value)).join('')}</div>
+ <button type="button" onclick="addTemplateRow()">+ Номер</button>
+ <button class="primary">Сохранить шаблон</button></form></article>`;
+}
+function templateAnswerRow(id='',value=''){
+ return `<div class="template-answer"><label>Номер<input name="key" value="${esc(id)}" required></label>
+ <label>Правильный ответ<textarea name="answer" rows="${value.includes('\n')?4:2}" required>${esc(value)}</textarea></label>
+ <button type="button" onclick="this.parentElement.remove()" aria-label="Удалить номер">×</button></div>`;
+}
+function addTemplateRow(){
+ const list=document.querySelector('#template-answers');
+ list.insertAdjacentHTML('beforeend',templateAnswerRow());
+ list.lastElementChild.querySelector('input').focus();
+}
+async function saveTemplate(event){
+ event.preventDefault();
+ const form=event.currentTarget,data=new FormData(form),answers={};
+ const keys=data.getAll('key'),values=data.getAll('answer');
+ for(const [index,key] of keys.entries()){
+  const id=key.trim();
+  if(Object.hasOwn(answers,id)){err(Error('Повторяется номер '+id));return}
+  Object.defineProperty(answers,id,{value:values[index],enumerable:true});
+ }
+ data.set('topic',editingTemplate);data.set('answers',JSON.stringify(answers));
+ data.delete('key');data.delete('answer');
+ const button=form.querySelector('button.primary');button.disabled=true;
+ try{
+  await api('templates',data);
+  homeworkTemplates=await api('templates');
+  await load();
+  status.className='ok';status.textContent='Шаблон сохранён для будущих выдач';
+ }catch(error){err(error);button.disabled=false}
+}
+function downloadTemplate(){
+ const topic=editingTemplate;
+ downloadPdfFile('/api/template-pdf?'+new URLSearchParams({topic}),homeworkTemplates[topic].filename);
+}
+function homeworkPdfButton(lesson){
+ return lesson.homework_filename?`<button onclick="openPDF(${lesson.id},true)">Открыть PDF домашки</button>`:'';
+}
+function lessonTopicField(value,title=''){
+ return `<label>Тема урока<select name="lesson_topic" onchange="this.form.elements.title.hidden=!!this.value;this.form.elements.title.disabled=!!this.value;this.form.elements.title.required=!this.value">${topics(value,'Своя тема')}</select></label>
+ <input name="title" aria-label="Своя тема урока" placeholder="Например, разбор пробника" value="${esc(title==='Тема не задана'?'':title)}" ${value?'hidden disabled':'required'}>`;
+}
+function lessonFormData(form){
+ const data=new FormData(form);
+ if(data.get('lesson_topic'))data.set('title',data.get('lesson_topic'));
+ return data;
+}
+const EGE_SCALE=[0,7,14,20,27,34,40,43,46,48,51,54,56,59,62,64,67,70,72,75,78,80,83,85,88,90,93,95,98,100];
+function examProgress(){
+ const best=new Map();
+ for(const lesson of state.lessons){
+  const numbers=new Map(lesson.tasks.map(task=>[task.id,task.number]));
+  for(const attempt of lesson.attempts){
+   const number=numbers.get(attempt.task);
+   if(number<1||number>27||!number)continue;
+   const max=number>=26?2:1;
+   const points=attempt.points??(attempt.correct?max:0);
+   if(points>(best.get(number)||0))best.set(number,Math.min(points,max));
+  }
+ }
+ const primary=[...best.values()].reduce((total,points)=>total+points,0);
+ const solved=[...best].filter(([number,points])=>points===(number>=26?2:1)).length;
+ return {best,primary,solved,secondary:EGE_SCALE[primary]};
+}
+function examProgressStrip(){
+ const {best,primary,solved,secondary}=examProgress();
+ return `<p><strong>${solved}/27 номеров решено</strong> · ${primary}/29 первичных · <strong>${secondary}/100 тестовых</strong></p>
+ <progress max="27" value="${solved}" aria-label="Решённые номера ЕГЭ"></progress>
+ <p>Оценка по лучшим попыткам в домашках. За каждый номер учитывается один результат.</p>
+ <div class="exam-strip">${Array.from({length:27},(_,i)=>{
+  const maximum=i>=25?2:1,points=best.get(i+1)||0;
+  return `<span class="${points===maximum?'done':points?'partial':''}" aria-label="№ ${i+1}: ${points} из ${maximum} первичных баллов">${i+1}</span>`;
+ }).join('')}</div>`;
+}
+function structuredAnswer(task,lesson,index,value,locked){
+ const fixed=task.format==='pair'?1:task.format==='clusters'?2:0;
+ const columns=value.trim().split(/\s+/).filter(Boolean);
+ const rows=Array.from({length:fixed||Math.max(5,Math.ceil(columns.length/2))},(_,i)=>
+  [columns[i*2]||'',columns[i*2+1]||''].map(cell=>cell==='_'?'':cell));
+ return `<div class="structured-answer" data-task-index="${index}" data-lesson="${lesson.id}" oninput="syncAnswer(this)" onpaste="pasteAnswer(event,this)">
+ <input type="hidden" id="a${index}" value="${esc(value)}">
+ ${fixed===1?`<div class="answer-pair">${answerPair(rows[0],locked,'')}</div>`:
+ `<table><thead><tr><th scope="col">Строка</th><th scope="col">Первое число</th><th scope="col">Второе число</th></tr></thead>
+ <tbody>${rows.map((row,i)=>answerTableRow(row,i,locked,task.format)).join('')}</tbody></table>
+ ${task.format==='table'&&!locked?'<button type="button" onclick="growAnswerTable(this.closest(\'div.structured-answer\'))">+ Строка</button>':''}`}</div>`;
+}
+function answerPair(values,locked,label){
+ return values.map((value,column)=>`<input data-answer-cell inputmode="numeric" aria-label="${esc(label+(column?'второе число':'первое число'))}" value="${esc(value)}" ${locked?'disabled':''}>`);
+}
+function answerTableRow(values,index,locked,format){
+ const name=format==='clusters'?['Файл А','Файл Б'][index]:String(index+1);
+ const cells=answerPair(values,locked,name+', ');
+ return `<tr><th scope="row">${name}</th><td>${cells[0]}</td><td>${cells[1]}</td></tr>`;
+}
+function growAnswerTable(container){
+ const body=container.querySelector('tbody');
+ if(!body||body.rows.length>=100)return;
+ body.insertAdjacentHTML('beforeend',answerTableRow(['',''],body.rows.length,false,'table'));
+}
+function syncAnswer(container){
+ const cells=[...container.querySelectorAll('[data-answer-cell]')].map(cell=>cell.value.trim());
+ while(cells.length&&!cells.at(-1))cells.pop();
+ const hidden=container.querySelector('input[type=hidden]');
+ hidden.value=cells.map(value=>value||'_').join(' ');
+ saveDraft(Number(container.dataset.lesson),Number(container.dataset.taskIndex),hidden.value);
+}
+function pasteAnswer(event,container){
+ const tokens=event.clipboardData?.getData('text').trim().split(/\s+/)||[];
+ if(tokens.length<2||!tokens.every(token=>/^-?\d+$/.test(token)))return;
+ const initial=[...container.querySelectorAll('[data-answer-cell]')];
+ const from=initial.indexOf(event.target);
+ if(from<0||event.target.disabled)return;
+ event.preventDefault();
+ if(container.querySelector('tbody')&&container.querySelector('button')){
+  while(container.querySelectorAll('[data-answer-cell]').length<Math.min(200,from+tokens.length))growAnswerTable(container);
+ }
+ [...container.querySelectorAll('[data-answer-cell]')].slice(from,from+tokens.length).forEach((cell,i)=>{cell.value=tokens[i]});
+ syncAnswer(container);
 }
 const tg=window.Telegram?.WebApp||{};tg.ready?.();tg.expand?.();let state,student,mode='teacher',page='calendar',active=null,idx=0;const app=document.querySelector('#app'),status=document.querySelector('#status');const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path,body){const query=new URLSearchParams();if(student)query.set('student',student);if(mode==='student'&&student)query.set('preview','1');let r=await fetch('/api/'+path+(query.size?'?'+query:''),{method:body?'POST':'GET',headers:{'X-Telegram-Init-Data':tg.initData||'',...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});if(!r.ok)throw Error(await r.text());return r.json()}
@@ -297,22 +447,23 @@ function topics(value,empty='Без автопроверки / только PDF'
   choices.map(topic=>`<option ${topic===value?'selected':''}>${esc(topic)}</option>`).join('');
 }
 function navButton(p,t){return `<button class="${page===p?'primary':''}" onclick="go('${p}')">${t}</button>`}
-function render(){renderHeader();document.querySelector('#nav').innerHTML=(mode==='teacher'?navButton('calendar','Журнал')+navButton('finance','Финансы')+navButton('students','Ученики')+navButton('history','Архив')+navButton('answers','Ответы'):navButton('home','Расписание')+navButton('materials','Архив')+navButton('progress','Прогресс'))+(state.admin?'<button onclick="switchMode()">Сменить роль</button>':'')+(!tg.initData?'<button onclick="api(\'logout\',{}).then(()=>location.reload())">Выйти</button>':'');let html='';
+function render(){renderHeader();document.querySelector('#nav').innerHTML=(mode==='teacher'?navButton('calendar','Журнал')+navButton('finance','Финансы')+navButton('students','Ученики')+navButton('history','Архив')+navButton('answers','Ответы')+`<button class="${page==='templates'?'primary':''}" onclick="openTemplates()">Шаблоны ДЗ</button>`:navButton('home','Расписание')+navButton('materials','Архив')+navButton('progress','Прогресс'))+(state.admin?'<button onclick="switchMode()">Сменить роль</button>':'')+(!tg.initData?'<button onclick="api(\'logout\',{}).then(()=>location.reload())">Выйти</button>':'');let html='';
 if(mode==='teacher'){
  if(page==='calendar')html=calendar();if(page==='finance')html=financeView();if(page==='students')html=studentsView();
  if(page==='assign')html=assignmentForm(selectedSchedule);
 
-}else if(active!==null&&page==='work'){let l=state.lessons.find(x=>x.id===active);if(l){let t=l.tasks[idx];html=l.tasks[0]?.variant?gameWork(l):`<article><button onclick="go('home')">← Расписание</button><h2>${esc(l.title)}</h2><p>${count(l)} из ${l.tasks.length} решено</p>${l.filename?`<button onclick="openPDF(${l.id})">Открыть PDF</button>`:''}<button onclick="idx=-1;render()">Бланк ответов</button><button onclick="idx=first(state.lessons.find(l=>l.id===active));render()">По задачам</button><div class="numbers">${l.tasks.map((t,i)=>`<button class="${solved(l,t)?'right':l.attempts.some(a=>a.task===t.id)?'wrong':''}" aria-current="${idx===i}" aria-label="Задание ${esc(t.id)}" onclick="idx=${i};render()">${esc(t.id)}</button>`).join('')}</div>${idx<0?l.tasks.map((t,i)=>field(l,t,i)).join(''):t?`${taskCondition(l,t)}${field(l,t,idx)}<button onclick="idx=Math.max(0,idx-1);render()">←</button><button onclick="idx=Math.min(${l.tasks.length-1},idx+1);render()">Далее →</button>`:''}${homeworkFiles(l,false)}</article>`}}
-else if(page==='home')html=studentSchedule();else if(page==='materials')html=archiveView(false);else if(page==='detail')html=studentDetail();else if(page==='progress')html=progressView();
+}else if(active!==null&&page==='work'){let l=state.lessons.find(x=>x.id===active);if(l){let t=l.tasks[idx];html=l.tasks[0]?.variant?gameWork(l):`<article><button onclick="go('home')">← Расписание</button><h2>${esc(l.title)}</h2><p>${count(l)} из ${l.tasks.length} решено</p>${l.filename?`<button onclick="openPDF(${l.id})">Открыть PDF</button>`:''}${homeworkPdfButton(l)}<button onclick="idx=-1;render()">Бланк ответов</button><button onclick="idx=first(state.lessons.find(l=>l.id===active));render()">По задачам</button><div class="numbers">${l.tasks.map((t,i)=>`<button class="${solved(l,t)?'right':l.attempts.some(a=>a.task===t.id)?'wrong':''}" aria-current="${idx===i}" aria-label="Задание ${esc(t.id)}" onclick="idx=${i};render()">${esc(t.id)}</button>`).join('')}</div>${idx<0?l.tasks.map((t,i)=>field(l,t,i)).join(''):t?`${taskCondition(l,t)}${field(l,t,idx)}<button onclick="idx=Math.max(0,idx-1);render()">←</button><button onclick="idx=Math.min(${l.tasks.length-1},idx+1);render()">Далее →</button>`:''}${homeworkFiles(l,false)}</article>`}}
+else if(page==='home')html=studentSchedule();else if(page==='materials')html=archiveView(false);else if(page==='detail')html=studentDetail();else if(page==='progress')html=progressView();else if(page==='homework-detail')html=homeworkDetail();
 if(mode==='teacher'&&page==='history')html=archiveView(true);
 if(mode==='teacher'&&page==='answers')html=answersView();
-document.body.classList.toggle('journal-page',mode==='teacher'&&page==='calendar');app.innerHTML=html||'<p>Пока нет занятий.</p>';restoreJournal();let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{const data=new FormData(f);data.set('has_homework',f.elements.has_homework.checked?'1':'0');await api('upload',data);clearJournalEditor();status.textContent='Занятие сохранено';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();let button=sf.querySelector('button');button.disabled=true;try{await api('schedule',Object.fromEntries(new FormData(sf)));clearJournalEditor();await load()}catch(e){err(e);button.disabled=false}}}
+if(mode==='teacher'&&page==='templates')html=templateView();
+document.body.classList.toggle('journal-page',mode==='teacher'&&page==='calendar');app.innerHTML=html||'<p>Пока нет занятий.</p>';restoreJournal();let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{const data=lessonFormData(f);data.set('has_homework',f.elements.has_homework.checked?'1':'0');await api('upload',data);clearJournalEditor();status.textContent='Занятие сохранено';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();let button=sf.querySelector('button');button.disabled=true;try{await api('schedule',Object.fromEntries(lessonFormData(sf)));clearJournalEditor();await load()}catch(e){err(e);button.disabled=false}}}
 function summary(l,teacher){
  return `<article><h3>${esc(l.title)}</h3>
  ${l.tasks.length?`<progress max="${l.tasks.length}" value="${count(l)}"></progress><p>${count(l)}/${l.tasks.length} · ${l.attempts.length} попыток</p>`:''}
  ${teacher?l.attempts.map(a=>`<div class="${a.correct?'ok':'bad'}">${esc(a.task)}: ${esc(a.answer)} ${a.correct?'✓':'×'}</div>`).join(''):l.tasks.length?`<button onclick="openWork(${l.id})">Решать</button>`:''}
  ${l.filename?`<button onclick="openPDF(${l.id})">Открыть PDF</button>`:''}
- ${homeworkFiles(l,teacher)}${teacher?editPresentation(l):''}</article>`;
+ ${homeworkPdfButton(l)}${homeworkFiles(l,teacher)}${!teacher&&l.has_homework&&!l.tasks.length?taskSubmission(l):''}</article>`;
 }
 let journalFilter='all',financeMonth='';
 const dayNames=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
@@ -533,10 +684,10 @@ function exportJournal(){
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function journalEditor(){let x=selectedSchedule;return `<dialog id="lesson-editor" aria-labelledby="editor-title" onclose="closeJournalEditor()"><button class="close-editor" onclick="this.closest('dialog').close()" aria-label="Закрыть">×</button>${pendingSlot(x)?`<article><button class="primary" onclick="page='assign';render()">Завершить занятие</button><button onclick="completeLesson(${x.id})">Проведено без ДЗ</button><button onclick="markMissed(${x.id})">Пропущено</button><button onclick="cancelLesson(${x.id})">Отменить</button>${moveForm(x)}</article>`:''}<article><h2 id="editor-title">${x?'Изменить занятие':'Новое занятие / серия'}</h2>${x?.rescheduled_from?`<p>Изначально: ${esc(formatStart(x.rescheduled_from))}</p>`:''}<form id="schedule"><p class="editor-error" role="alert"></p><input type="hidden" name="id" value="${x?.id||''}"><label>Ученик</label><select name="student">${options(x?.student||journalDraft?.student||state.me)}</select><label>Курс</label><select name="course"><option value="ege">ЕГЭ</option><option value="python" ${(x?.course||journalDraft?.course)==='python'?'selected':''}>Python</option></select>${lessonTopicField(x?.lesson_topic)}<label>Название урока<input name="title" required value="${esc(x?.title||'Тема не задана')}" data-auto-topic="${esc(x?.lesson_topic||'')}"></label><label>Домашка<select name="topic">${topics(x?.topic,'Без домашки')}</select></label><label>Дата и время (${esc(zoneLabel())})</label><input type="datetime-local" name="start" required value="${esc(x?.start||journalDraft?.start||localDate()+'T15:00')}"><label>Минут</label><input type="number" name="duration" value="${x?.duration||journalDraft?.duration||60}" min="1" max="480"><label>Стоимость урока, ₽</label><input type="number" name="rate" min="0" value="${x?.rate??journalDraft?.rate??0}">${x?`<label>Применить изменения</label><select name="scope"><option value="one">Только этот урок</option>${x.status!=='rescheduled'?'<option value="future">Этот и следующие в серии</option>':''}</select>`:`<label>Повторять еженедельно до (для разового оставь пустым)</label><input type="date" name="end" value="">`}<button class="primary" ${x&&!pendingSlot(x)?'disabled':''}>Сохранить</button></form></article></dialog>`}
+function journalEditor(){let x=selectedSchedule;return `<dialog id="lesson-editor" aria-labelledby="editor-title" onclose="closeJournalEditor()"><button class="close-editor" onclick="this.closest('dialog').close()" aria-label="Закрыть">×</button>${pendingSlot(x)?`<article><button class="primary" onclick="page='assign';render()">Завершить занятие</button><button onclick="completeLesson(${x.id})">Проведено без ДЗ</button><button onclick="markMissed(${x.id})">Пропущено</button><button onclick="cancelLesson(${x.id})">Отменить</button>${moveForm(x)}</article>`:''}<article><h2 id="editor-title">${x?'Изменить занятие':'Новое занятие / серия'}</h2>${x?.rescheduled_from?`<p>Изначально: ${esc(formatStart(x.rescheduled_from))}</p>`:''}<form id="schedule"><p class="editor-error" role="alert"></p><input type="hidden" name="id" value="${x?.id||''}"><label>Ученик</label><select name="student">${options(x?.student||journalDraft?.student||state.me)}</select><label>Курс</label><select name="course"><option value="ege">ЕГЭ</option><option value="python" ${(x?.course||journalDraft?.course)==='python'?'selected':''}>Python</option></select>${lessonTopicField(x?.lesson_topic,x?.title)}<label>Домашка<select name="topic">${topics(x?.topic,'Без домашки')}</select></label><label>Дата и время (${esc(zoneLabel())})</label><input type="datetime-local" name="start" required value="${esc(x?.start||journalDraft?.start||localDate()+'T15:00')}"><label>Минут</label><input type="number" name="duration" value="${x?.duration||journalDraft?.duration||60}" min="1" max="480"><label>Стоимость урока, ₽</label><input type="number" name="rate" min="0" value="${x?.rate??journalDraft?.rate??0}">${x?`<label>Применить изменения</label><p class="form-help">Серия — уроки, которые повторяются каждую неделю до указанной даты.</p><select name="scope"><option value="one">Только этот урок</option>${x.status!=='rescheduled'?'<option value="future">Этот и следующие еженедельные уроки</option>':''}</select>`:`<label>Повторять еженедельно до (для разового оставь пустым)</label><input type="date" name="end" value="">`}<button class="primary" ${x&&!pendingSlot(x)?'disabled':''}>Сохранить</button></form></article></dialog>`}
 async function completeLesson(id){if(!confirm('Отметить проведённым без домашнего задания?'))return;try{await api('schedule',{id,complete:true});clearJournalEditor();await load()}catch(e){err(e)}}
 let detailId=null,archiveSort='new',archiveSearch='';const statusLabel=s=>({planned:'Запланировано',rescheduled:'Перенесено',completed:'Проведено',missed:'Пропущено',cancelled:'Отменено'}[s]||s);
-function deadline(l){if(!l||!l.has_homework||(!l.tasks.length&&!l.files?.assignment))return '';if(l.files?.submission&&(!l.tasks.length||count(l)===l.tasks.length))return '✓ Файл сдан';if(l.tasks.length&&count(l)===l.tasks.length)return '✓ Выполнена';if(!l.deadline)return 'Срок не задан';let n=Math.round((Date.parse(l.deadline.slice(0,10))-Date.parse(localDate()))/86400000);return n<0?'Просрочена':n===0?'Сдать сегодня':'Осталось дней: '+n}
+function deadline(l){if(!l||!l.has_homework)return '';if(l.files?.submission&&(!l.tasks.length||count(l)===l.tasks.length))return '✓ Файл сдан';if(l.tasks.length&&count(l)===l.tasks.length)return '✓ Выполнена';if(!l.deadline)return 'Срок не задан';let n=Math.round((Date.parse(l.deadline.slice(0,10))-Date.parse(localDate()))/86400000);return n<0?'Просрочена':n===0?'Сдать сегодня':'Осталось дней: '+n}
 let studentWeek=null;
 const shortDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 const courseLabel=code=>({ege:'ЕГЭ',python:'Python'}[code]||code||'');
@@ -559,12 +710,12 @@ function studentSchedule(){
     <strong>${esc(slot.title)}</strong><small>${esc(statusLabel(slot.status))}${slot.rescheduled_from?' с '+esc(formatStart(slot.rescheduled_from)):''}</small>
     ${due?`<small>ДЗ · ${esc(due)}</small>`:''}</button>`;
  }).join('')||'<p class="no-lessons">Нет уроков</p>'}</section>`).join('');
- const unscheduled=state.lessons.filter(lesson=>!state.schedule.some(slot=>slot.lesson===lesson.id));
+
  return `<article class="student-calendar"><header class="student-calendar-head">
  <div><h2>Расписание на неделю</h2><p>${shortDate(dates[0])}–${shortDate(dates[6])} · ${esc(zoneLabel())}</p></div>
  <div><button aria-label="Предыдущая неделя" onclick="changeStudentWeek(-1)">‹</button><button onclick="changeStudentWeek(0)">Сегодня</button><button aria-label="Следующая неделя" onclick="changeStudentWeek(1)">›</button></div>
  </header><div class="student-week">${cards}</div></article>
- ${unscheduled.length?`<h2>Домашние задания вне расписания</h2>${unscheduled.map(lesson=>summary(lesson,false)).join('')}`:''}`;
+ ${activeHomework()}`;
 }
 let taskImageZoom=Number(localStorage.getItem('task-image-zoom'))||100;
 function taskCondition(lesson,task){
@@ -618,11 +769,11 @@ function homeworkFileButton(lesson,kind,label){
  return `<button type="button" data-kind="${esc(kind)}" onclick="downloadHomework(${lesson.id},this.dataset.kind)">${esc(label)}: ${esc(lesson.files[kind])}</button>`;
 }
 function taskSubmission(lesson,task){
- const kind='submission:'+task.id,uploaded=lesson.files?.[kind];
+ const kind=task?'submission:'+task.id:'submission',uploaded=lesson.files?.[kind],taskLabel=task?' · № '+esc(task.id):'';
  return `<div class="homework-files task-submission">
- ${uploaded?homeworkFileButton(lesson,kind,'Ответ к заданию '+task.id):''}
- <details><summary>${uploaded?'Заменить файл ответа':'Прикрепить файл'} · № ${esc(task.id)}</summary>
- <form onsubmit="sendHomeworkFile(event)"><input type="hidden" name="lesson" value="${lesson.id}"><input type="hidden" name="task" value="${esc(task.id)}">
+ ${uploaded?homeworkFileButton(lesson,kind,task?'Ответ к заданию '+task.id:'Файл ответа'):''}
+ <details><summary>${uploaded?'Заменить файл ответа':'Прикрепить файл'}${taskLabel}</summary>
+ <form onsubmit="sendHomeworkFile(event)"><input type="hidden" name="lesson" value="${lesson.id}"><input type="hidden" name="task" value="${esc(task?.id||'')}">
  <label>Файл до 10 МБ<input type="file" name="attachment" required></label>
  <button type="submit">Отправить файл</button></form></details></div>`;
 }
@@ -649,7 +800,24 @@ async function downloadHomework(id,kind){
 }
 function studentDetail(){let s=state.schedule.find(s=>s.id===detailId);if(!s)return '';let l=state.lessons.find(l=>l.id===s.lesson);return `<article><button onclick="go('home')">← Расписание</button><h2>${esc(s.title)}</h2><p>${esc(formatStart(s.start))} · ${statusLabel(s.status)}</p>${s.rescheduled_from?`<p>Изначально: ${esc(formatStart(s.rescheduled_from))}</p>`:''}${l?`<p>${esc(deadline(l))}</p>${summary(l,false)}`:''}</article>`}
 function archiveView(teacher){let ls=state.lessons.filter(l=>l.title.toLowerCase().includes(archiveSearch.toLowerCase())).sort((a,b)=>archiveSort==='az'?a.title.localeCompare(b.title,'ru',{numeric:true}):archiveSort==='old'?a.id-b.id:b.id-a.id);return `<article><h2>Архив</h2>${teacher?`<select onchange="pick(this.value)">${options(student||state.me)}</select>`:''}<input placeholder="Поиск" value="${esc(archiveSearch)}" onchange="archiveSearch=this.value;render()"><select onchange="archiveSort=this.value;render()"><option value="new" ${archiveSort==='new'?'selected':''}>Сначала новые</option><option value="old" ${archiveSort==='old'?'selected':''}>Сначала старые</option><option value="az" ${archiveSort==='az'?'selected':''}>По алфавиту</option></select></article>`+ls.map(l=>summary(l,teacher)).join('')}
-async function openPDF(id){try{let r=await fetch('/api/pdf?lesson='+id+(student?'&student='+student:''),{headers:{'X-Telegram-Init-Data':tg.initData||''}});if(!r.ok)throw Error(await r.text());let a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=state.lessons.find(lesson=>lesson.id===id)?.filename||'Конспект.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}catch(e){err(e)}}
+function openPDF(id,homework=false){
+ const lesson=state.lessons.find(item=>item.id===id);
+ const query=new URLSearchParams({lesson:id});
+ if(student)query.set('student',student);
+ if(homework)query.set('kind','homework');
+ return downloadPdfFile('/api/pdf?'+query,(homework?lesson?.homework_filename:lesson?.filename)||'Конспект.pdf');
+}
+async function downloadPdfFile(url,filename){
+ try{
+  const response=await fetch(url,{headers:{'X-Telegram-Init-Data':tg.initData||''}});
+  if(!response.ok)throw Error(await response.text());
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(await response.blob());
+  link.download=filename;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+ }catch(error){err(error)}
+}
 let weeklyStudent=null;
 function studentsView(){
  const pupils=state.students.filter(user=>!state.admin_ids.includes(user.id));
@@ -772,12 +940,12 @@ function field(lesson,task,index){
  const value=correct?lesson.attempts.find(item=>item.task===task.id&&item.correct).answer:lesson.drafts?.[task.id]??attempt?.answer??'';
  const wrong=!!attempt&&value===attempt.answer&&!correct;
  const attributes=`id="a${index}" class="${correct?'right':wrong?'wrong':''}" ${correct?'disabled':''} placeholder="Ответ" oninput="saveDraft(${lesson.id},${index},this.value)"`;
- const answer=task.multiline?`<textarea ${attributes} rows="4">${esc(value)}</textarea>`:
+ const answer=['pair','table','clusters'].includes(task.format)?structuredAnswer(task,lesson,index,value,correct):task.multiline?`<textarea ${attributes} rows="4">${esc(value)}</textarea>`:
   `<input ${attributes} value="${esc(value)}" onkeydown="if(event.key==='Enter')check(${lesson.id},${index})">`;
  return `<div><label for="a${index}">Задача ${esc(task.id)}</label>${materialLink(task)}${answer}
-  ${correct?'<p class="ok">✓ Верно · ответ зафиксирован</p>':`${wrong?'<p class="bad">Неверно. Попробуй ещё раз.</p>':''}<button onclick="check(${lesson.id},${index})">Проверить</button>`}
+  ${correct?'<p class="ok">✓ Верно · ответ зафиксирован</p>':`${wrong?`<p class="bad">${attempt.points?'Частично верно · 1 из 2 баллов':'Неверно. Попробуй ещё раз.'}</p>`:''}<button onclick="check(${lesson.id},${index})">Проверить</button>`}
   ${taskSubmission(lesson,task)}</div>`;
 }
-let pending={};function saveDraft(id,i,v){let l=state.lessons.find(x=>x.id===id),k=l.tasks[i].id;l.drafts[k]=v;let el=document.querySelector('#a'+i);el?.classList.remove('wrong');el?.parentElement.querySelector('.bad')?.remove();let key=id+':'+k;clearTimeout(pending[key]);pending[key]=setTimeout(()=>api('draft',{lesson:id,task:k,answer:v}).catch(err),300)}
+let pending={};function saveDraft(id,i,v){let l=state.lessons.find(x=>x.id===id),k=l.tasks[i].id;l.drafts[k]=v;let el=document.querySelector('#a'+i);el?.classList.remove('wrong');(el?.closest('.structured-answer')?.parentElement||el?.parentElement)?.querySelector('.bad')?.remove();let key=id+':'+k;clearTimeout(pending[key]);pending[key]=setTimeout(()=>api('draft',{lesson:id,task:k,answer:v}).catch(err),300)}
 let busy=false;async function check(id,i){if(busy)return;busy=true;try{let l=state.lessons.find(x=>x.id===id),v=document.querySelector('#a'+i).value;let r=await api('answer',{lesson:id,task:l.tasks[i].id,answer:v});await api('draft',{lesson:id,task:l.tasks[i].id,answer:v});if(sound){tg.HapticFeedback?.notificationOccurred(r.correct?'success':'error');try{let c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=r.correct?660:220;g.gain.value=.05;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.15);o.onended=()=>c.close()}catch{}}await load()}catch(e){err(e)}finally{busy=false}}async function resend(id){try{await api('resend',{lesson:id});status.textContent='PDF отправлен в чат'}catch(e){err(e)}}load().catch(e=>{err(e);if(!tg.initData)app.innerHTML='<article><h2>Вход на сайт</h2><p>Отправь тестовому боту команду /web и открой одноразовую ссылку в браузере.</p></article>'});
 </script></html>
