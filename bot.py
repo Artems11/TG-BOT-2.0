@@ -3,8 +3,8 @@ from contextlib import closing
 from pathlib import Path
 from aiohttp.helpers import content_disposition_header
 from urllib.parse import parse_qsl, urlsplit, urlunsplit, urlencode
-from datetime import datetime, timedelta, date
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, date, timezone
+from zoneinfo import ZoneInfo, available_timezones
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
@@ -25,10 +25,13 @@ if 'recurring' not in [r[1] for r in db.execute('PRAGMA table_info(schedule)')]:
 db.execute("""CREATE TABLE IF NOT EXISTS homework_files(
  lesson INTEGER NOT NULL, kind TEXT NOT NULL, filename TEXT NOT NULL, content BLOB NOT NULL,
  PRIMARY KEY(lesson,kind))""")
+db.execute("CREATE TABLE IF NOT EXISTS user_timezones(uid INTEGER PRIMARY KEY, zone TEXT NOT NULL)")
 db.commit()
-BUILD='0.4.1'
+BUILD='0.4.2'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
+TIME_ZONES=sorted(zone for zone in available_timezones() if '/' in zone and not zone.startswith(('posix/','right/')))
+TIME_ZONES.insert(0,'UTC')
 BANK=json.loads((ROOT/'bank.json').read_text()); dp=Dispatcher(); bot=None
 
 def rows(sql,*args): return [dict(r) for r in db.execute(sql,args)]
@@ -48,6 +51,27 @@ def student(r,u):
  try:return int(r.query.get('student',u))
  except ValueError:raise web.HTTPBadRequest()
 
+def time_zone(uid):
+ saved=rows('SELECT zone FROM user_timezones WHERE uid=?',uid)
+ return ZoneInfo(saved[0]['zone']) if saved else MSK
+
+def local_time(value,zone):
+ return datetime.fromisoformat(value).replace(tzinfo=MSK).astimezone(zone).replace(tzinfo=None)
+
+def moscow_time(value,zone):
+ aware=value.replace(tzinfo=zone)
+ if aware.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None)!=value:
+  raise web.HTTPBadRequest(text='Это местное время пропущено при переводе часов. Выберите другое время.')
+ return aware.astimezone(MSK).replace(tzinfo=None)
+
+async def change_timezone(r):
+ uid=auth(r); data=await r.json();zone=data.get('zone')
+ if not isinstance(zone,str) or zone not in TIME_ZONES:raise web.HTTPBadRequest(text='Выберите часовой пояс из списка')
+ target=student(r,uid) if r.query.get('preview')=='1' else uid
+ if target!=uid and not rows('SELECT id FROM users WHERE id=? AND test=1',target):raise web.HTTPForbidden()
+ write('INSERT OR REPLACE INTO user_timezones VALUES(?,?)',target,zone)
+ return web.json_response({'ok':True})
+
 @dp.message(CommandStart())
 async def start(m:Message):
  parts=(m.text or '').split(maxsplit=1)
@@ -57,6 +81,7 @@ async def start(m:Message):
   old=hit[0]['student']
   with db:
    for table in ('schedule','lessons','payments','plans'):db.execute(f'UPDATE {table} SET student=? WHERE student=?',(uid,old))
+   db.execute('UPDATE user_timezones SET uid=? WHERE uid=?',(uid,old))
    db.execute('UPDATE users SET id=? WHERE id=?',(uid,old));db.execute('DELETE FROM invites WHERE student=?',(old,))
  write('INSERT INTO users(id,name) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name',m.from_user.id,m.from_user.full_name)
  await m.answer('Открывай учебный кабинет. Твой ID: '+str(m.from_user.id),reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть кабинет',web_app=WebAppInfo(url=version_url()))]]))
@@ -96,7 +121,15 @@ async def state(r):
  u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course FROM lessons WHERE student=? ORDER BY id DESC',s)
  for l in ls:
   l['files']={x['kind']:x['filename'] for x in rows('SELECT kind,filename FROM homework_files WHERE lesson=?',l['id'])}; l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}; l['tasks']=[{'id':k,'image':v.get('image')} for k,v in BANK.get(l['topic'],{}).items()]; l['attempts']=rows('SELECT task,answer,correct FROM attempts WHERE lesson=? ORDER BY id',l['id'])
- return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':list(BANK),'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course FROM schedule WHERE student=? ORDER BY start',s), 'year_end':year_end()})
+ schedule_rows=rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course FROM schedule WHERE student=? ORDER BY start',s)
+ zone=time_zone(s if r.query.get('preview')=='1' else u)
+ if zone!=MSK:
+  for lesson in ls:
+   if lesson['deadline']:lesson['deadline']=local_time(lesson['deadline'],zone).isoformat(timespec='minutes')
+  for slot in schedule_rows:
+   slot['instant']=datetime.fromisoformat(slot['start']).replace(tzinfo=MSK).isoformat()
+   slot['start']=local_time(slot['start'],zone).isoformat(timespec='minutes')
+ return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':list(BANK),'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone':zone.key,'timezones':TIME_ZONES, 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -110,15 +143,19 @@ async def upload_inner(r):
  content=f.file.read() if getattr(f,'file',None) else b''
  attachment=read_homework_file(form.get('attachment'))
  if content and (not content.startswith(b'%PDF-') or len(content)>19*1024*1024):raise web.HTTPBadRequest(text='PDF до 19 МБ')
+ deadline=form.get('deadline') or (datetime.now(ZoneInfo('Europe/Moscow'))+timedelta(days=7)).replace(tzinfo=None).isoformat(timespec='minutes')
+ try:
+  if form.get('deadline'):
+   local_deadline=datetime.fromisoformat(deadline)
+   if local_deadline.tzinfo:raise ValueError()
+   deadline=moscow_time(local_deadline,time_zone(u)).isoformat(timespec='minutes')
+ except ValueError:raise web.HTTPBadRequest(text='Неверный дедлайн')
  filename=f.filename if content else ''; localfile=''; fileid=''
  if content:
   localfile=secrets.token_hex(24)+'.pdf'; (DATA/localfile).write_bytes(content)
   if s>0 and not rows('SELECT test FROM users WHERE id=? AND test=1',s):
    from aiogram.types import BufferedInputFile
    sent=await bot.send_document(s,BufferedInputFile(content,filename=filename),caption='Конспект: '+title[:200]);fileid=sent.document.file_id
- deadline=form.get('deadline') or (datetime.now(ZoneInfo('Europe/Moscow'))+timedelta(days=7)).replace(tzinfo=None).isoformat(timespec='minutes')
- try:datetime.fromisoformat(deadline)
- except ValueError:raise web.HTTPBadRequest(text='Неверный дедлайн')
  with db:
   lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course) VALUES(?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,rows('SELECT course FROM schedule WHERE id=?',sid)[0]['course'] if sid else 'ege')).lastrowid
   if attachment:db.execute('INSERT INTO homework_files VALUES (?,?,?,?)',(lid,'assignment',*attachment))
@@ -140,7 +177,9 @@ async def draft(r):
  return web.json_response({'ok':True})
 
 async def schedule(r):
- if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ uid=auth(r)
+ if uid not in ADMINS:raise web.HTTPForbidden()
+ zone=time_zone(uid)
  d=await r.json();sid=int(d.get('id') or 0);old=rows('SELECT * FROM schedule WHERE id=?',sid) if sid else []
  if sid and not old:raise web.HTTPNotFound()
  if d.get('cancel') or d.get('complete') or d.get('missed'):
@@ -154,8 +193,12 @@ async def schedule(r):
  series=old[0]['series'] if old else secrets.token_hex(12);targets=old
  if old and series and scope=='future' and (st!=old[0]['student'] or course!=old[0]['course']):raise web.HTTPBadRequest(text='Нельзя менять ученика или курс всей серии')
  if old and series and scope=='future':targets=rows("SELECT * FROM schedule WHERE series=? AND start>=? AND status='planned' ORDER BY start",series,old[0]['start'])
- if old: dates=[(x['id'],start+(datetime.fromisoformat(x['start'])-datetime.fromisoformat(old[0]['start'])),x) for x in targets]
- else: dates=[(0,start+timedelta(weeks=i),None) for i in range((end-start.date()).days//7+1)]
+ if old:
+  old_wall=local_time(old[0]['start'],zone)
+  offset=start-old_wall
+  dates=[(x['id'],moscow_time(local_time(x['start'],zone)+offset,zone) if offset else datetime.fromisoformat(x['start']),x) for x in targets]
+ else:
+  dates=[(0,moscow_time(start+timedelta(weeks=i),zone),None) for i in range((end-start.date()).days//7+1)]
  excluded={x[0] for x in dates}; existing=[(datetime.fromisoformat(x['start']),x['duration']) for x in rows("SELECT * FROM schedule WHERE status NOT IN ('cancelled','missed')") if x['id'] not in excluded]
  for _,dt,_ in dates:
   if any(dt<a+timedelta(minutes=m) and dt+timedelta(minutes=duration)>a for a,m in existing):raise web.HTTPConflict(text='Пересечение занятий: '+dt.isoformat())
@@ -175,7 +218,7 @@ async def resend(r):
  await bot.send_document(s,ls[0]['file']);return web.json_response({'ok':True})
 
 def year_end():
- x=rows("SELECT value FROM settings WHERE key='year_end'");now=date.today();return x[0]['value'] if x else date(now.year+(now.month>=9),6,30).isoformat()
+ x=rows("SELECT value FROM settings WHERE key='year_end'");now=datetime.now(MSK).date();return x[0]['value'] if x else date(now.year+(now.month>=9),6,30).isoformat()
 async def settings(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  d=await r.json();end=date.fromisoformat(d['end']);write("INSERT OR REPLACE INTO settings VALUES('year_end',?)",end.isoformat());return web.json_response({'ok':True})
@@ -191,7 +234,9 @@ async def invite(r):
  if st>=0 or not rows('SELECT id FROM users WHERE id=? AND test=0',st):raise web.HTTPBadRequest()
  token=secrets.token_urlsafe(24);write('DELETE FROM invites WHERE student=?',st);write('INSERT INTO invites VALUES(?,?)',token,st);me=await bot.get_me();return web.json_response({'url':'https://t.me/'+me.username+'?start=join_'+token})
 async def weekly(r):
- if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ uid=auth(r)
+ if uid not in ADMINS:raise web.HTTPForbidden()
+ zone=time_zone(uid)
  d=await r.json()
  try:
   st=int(d['student']);duration=int(d['duration']);rate=int(d['rate']);course=d['course']
@@ -200,15 +245,16 @@ async def weekly(r):
   if not rows('SELECT id FROM users WHERE id=?',st) or not 1<=duration<=480 or not 0<=rate<=1000000 or course not in ('ege','python'):raise ValueError()
  except (KeyError,ValueError,TypeError):
   raise web.HTTPBadRequest(text='Проверьте дни, время и стоимость')
- end=date.fromisoformat(year_end());now=datetime.now(MSK).replace(tzinfo=None);today=now.date()
+ end=date.fromisoformat(year_end());now=datetime.now(zone).replace(tzinfo=None);today=now.date()
  if not 0<=(end-today).days<=370:raise web.HTTPBadRequest(text='Укажите дату окончания учебного года в настройках')
  existing=weekly_conflicts(st);new=[]
  for day,clock in slots:
   dt=datetime.combine(today+timedelta(days=(day-today.weekday())%7),clock);series=secrets.token_hex(12)
   if dt<now:dt+=timedelta(days=7)
   while dt.date()<=end:
-   ensure_free(dt,duration,existing+new)
-   new.append(dict(start=dt.isoformat(timespec='minutes'),duration=duration,series=series));dt+=timedelta(days=7)
+   stored=moscow_time(dt,zone)
+   ensure_free(stored,duration,existing+new)
+   new.append(dict(start=stored.isoformat(timespec='minutes'),duration=duration,series=series));dt+=timedelta(days=7)
  if not new:raise web.HTTPBadRequest(text='До конца учебного года нет занятий в выбранные дни')
  with db:
   db.executemany('INSERT INTO schedule(student,title,topic,start,duration,rate,course,series,recurring) VALUES(?,?,?,?,?,?,?,?,1)',[(st,'Тема не задана','',x['start'],duration,rate,course,x['series']) for x in new])
@@ -225,7 +271,9 @@ def ensure_free(start,duration,existing):
    raise web.HTTPConflict(text='Пересечение занятий: '+start.isoformat(timespec='minutes'))
 
 async def weekly_series(r):
- if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ uid=auth(r)
+ if uid not in ADMINS:raise web.HTTPForbidden()
+ zone=time_zone(uid)
  d=await r.json()
  now=datetime.now(MSK).replace(tzinfo=None,second=0,microsecond=0)
  targets=rows("""SELECT * FROM schedule WHERE series=? AND recurring=1
@@ -242,18 +290,19 @@ async def weekly_series(r):
   if not 0<=day<=6 or not 1<=duration<=480 or not 0<=rate<=1000000:raise ValueError()
  except (KeyError,TypeError,ValueError):
   raise web.HTTPBadRequest(text='Проверьте день, время и стоимость')
- first=datetime.fromisoformat(targets[0]['start'])
+ first=local_time(targets[0]['start'],zone)
  new_first=datetime.combine(first.date()+timedelta(days=day-first.weekday()),clock)
- if new_first<now:new_first+=timedelta(weeks=1)
+ if new_first<datetime.now(zone).replace(tzinfo=None,second=0,microsecond=0):new_first+=timedelta(weeks=1)
  offset=new_first-first
  excluded={slot['id'] for slot in targets}
  existing=[slot for slot in weekly_conflicts(targets[0]['student']) if slot['id'] not in excluded]
  updates=[]
  end=date.fromisoformat(year_end())
  for slot in targets:
-  start=datetime.fromisoformat(slot['start'])+offset
-  if start.date()>end:
+  wall=local_time(slot['start'],zone)+offset
+  if wall.date()>end:
    raise web.HTTPBadRequest(text='Новое время переносит часть занятий за конец учебного года')
+  start=moscow_time(wall,zone) if offset else datetime.fromisoformat(slot['start'])
   ensure_free(start,duration,existing)
   start_text=start.isoformat(timespec='minutes')
   updates.append((start_text,duration,rate,slot['id']))
@@ -333,6 +382,7 @@ def purge_student_records(where,ids):
    db.execute(f'DELETE FROM {table}')
   for table in ('sessions','login_codes'):
    db.execute(f'DELETE FROM {table} WHERE uid {where}',ids)
+  db.execute(f'DELETE FROM user_timezones WHERE uid {where}',ids)
   db.execute(f'DELETE FROM users WHERE id {where}',ids)
  return web.json_response({'ok':True})
 
@@ -350,7 +400,7 @@ async def pdf(r):
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 def create_app():
  app=web.Application(client_max_size=30*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def main():
