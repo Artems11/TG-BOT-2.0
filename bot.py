@@ -4,7 +4,7 @@ from pathlib import Path
 from aiohttp.helpers import content_disposition_header
 from urllib.parse import parse_qsl, urlsplit, urlunsplit, urlencode
 from datetime import datetime, timedelta, date, timezone
-from zoneinfo import ZoneInfo, available_timezones
+from zoneinfo import ZoneInfo
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
@@ -26,12 +26,19 @@ db.execute("""CREATE TABLE IF NOT EXISTS homework_files(
  lesson INTEGER NOT NULL, kind TEXT NOT NULL, filename TEXT NOT NULL, content BLOB NOT NULL,
  PRIMARY KEY(lesson,kind))""")
 db.execute("CREATE TABLE IF NOT EXISTS user_timezones(uid INTEGER PRIMARY KEY, zone TEXT NOT NULL)")
+for table,column,definition in (
+ ('schedule','rescheduled_from','TEXT'),
+ ('schedule','lesson_topic',"TEXT NOT NULL DEFAULT ''"),
+ ('lessons','lesson_topic',"TEXT NOT NULL DEFAULT ''"),
+ ('lessons','has_homework','INTEGER NOT NULL DEFAULT 1'),
+):
+ if column not in [row[1] for row in db.execute(f'PRAGMA table_info({table})')]:
+  db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
 db.commit()
-BUILD='0.4.5'
+BUILD='0.4.6'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
-TIME_ZONES=sorted(zone for zone in available_timezones() if '/' in zone and not zone.startswith(('posix/','right/')))
-TIME_ZONES.insert(0,'UTC')
+MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
 BANK=json.loads((ROOT/'bank.json').read_text())
 GAME_NUMBERS=(19,20,21)
 GAME_TOPICS=tuple(f'№ {number}' for number in GAME_NUMBERS)
@@ -70,7 +77,11 @@ def student(r,u):
 
 def time_zone(uid):
  saved=rows('SELECT zone FROM user_timezones WHERE uid=?',uid)
- return ZoneInfo(saved[0]['zone']) if saved else MSK
+ if not saved:return MSK
+ value=saved[0]['zone']
+ if value.startswith('MSK:'):
+  return timezone(timedelta(minutes=int(value[4:])+180))
+ return ZoneInfo(value)
 
 def local_time(value,zone):
  return datetime.fromisoformat(value).replace(tzinfo=MSK).astimezone(zone).replace(tzinfo=None)
@@ -82,11 +93,11 @@ def moscow_time(value,zone):
  return aware.astimezone(MSK).replace(tzinfo=None)
 
 async def change_timezone(r):
- uid=auth(r); data=await r.json();zone=data.get('zone')
- if not isinstance(zone,str) or zone not in TIME_ZONES:raise web.HTTPBadRequest(text='Выберите часовой пояс из списка')
+ uid=auth(r);data=await r.json();offset=data.get('offset')
+ if type(offset) is not int or not -900<=offset<=660 or offset%15:raise web.HTTPBadRequest(text='Выберите часовой пояс из списка')
  target=student(r,uid) if r.query.get('preview')=='1' else uid
  if target!=uid and not rows('SELECT id FROM users WHERE id=? AND test=1',target):raise web.HTTPForbidden()
- write('INSERT OR REPLACE INTO user_timezones VALUES(?,?)',target,zone)
+ write('INSERT OR REPLACE INTO user_timezones VALUES(?,?)',target,f'MSK:{offset}')
  return web.json_response({'ok':True})
 
 @dp.message(CommandStart())
@@ -135,10 +146,16 @@ async def plan(r):
  write('INSERT OR REPLACE INTO plans VALUES(?,?,?,?)',s,course,topic,int(bool(d.get('done',False))));return web.json_response({'ok':True})
 
 async def state(r):
- u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course FROM lessons WHERE student=? ORDER BY id DESC',s)
+ u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course,lesson_topic,has_homework FROM lessons WHERE student=? ORDER BY id DESC',s)
  for l in ls:
   l['files']={x['kind']:x['filename'] for x in rows('SELECT kind,filename FROM homework_files WHERE lesson=?',l['id'])}; l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}; l['tasks']=[{'id':k,'image':v.get('image'),'prompt':v.get('prompt'),'material':v.get('material'),'multiline':'\n' in v['answer']} for k,v in BANK.get(l['topic'],{}).items()]; l['attempts']=rows('SELECT task,answer,correct FROM attempts WHERE lesson=? ORDER BY id',l['id'])
- schedule_rows=rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course FROM schedule WHERE student=? ORDER BY start',s)
+  if l['topic']==GAME_COMBINED:
+   for item in l['tasks']:
+    variant=int(item['id'].split('_')[1])
+    item['variant']=variant
+    item['questions_image']=f'/static/homework/19-21_{variant}-questions.webp'
+
+ schedule_rows=rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course,lesson_topic,rescheduled_from FROM schedule WHERE student=? ORDER BY start',s)
  zone=time_zone(s if r.query.get('preview')=='1' else u)
  if zone!=MSK:
   for lesson in ls:
@@ -146,7 +163,9 @@ async def state(r):
   for slot in schedule_rows:
    slot['instant']=datetime.fromisoformat(slot['start']).replace(tzinfo=MSK).isoformat()
    slot['start']=local_time(slot['start'],zone).isoformat(timespec='minutes')
- return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone':zone.key,'timezones':TIME_ZONES, 'year_end':year_end()})
+   if slot['rescheduled_from']:slot['rescheduled_from']=local_time(slot['rescheduled_from'],zone).isoformat(timespec='minutes')
+ offset=int(datetime.now(zone).utcoffset().total_seconds()//60)-180
+ return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'catalog':{topic:list(BANK[topic]) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -154,15 +173,18 @@ async def upload(r):
 async def upload_inner(r):
  u=auth(r)
  if u not in ADMINS:raise web.HTTPForbidden()
- form=await r.post(); sid=int(form.get('schedule') or 0); s=int(form['student']); topic=str(form['topic']); f=form.get('pdf'); title=str(form['title']).strip()
- if not rows('SELECT id FROM users WHERE id=?',s) or (topic not in BANK and topic!='') or not title:raise web.HTTPBadRequest(text='Проверь поля')
- if sid and not rows("SELECT id FROM schedule WHERE id=? AND student=? AND status='planned' AND (course!='python' OR ?='')",sid,s,topic):raise web.HTTPBadRequest(text='Занятие уже закрыто или не найдено')
+ form=await r.post(); sid=int(form.get('schedule') or 0); s=int(form['student']); topic=str(form.get('topic','')); f=form.get('pdf'); title=str(form['title']).strip()
+ has_homework=form.get('has_homework','1')=='1'
+ topic=topic if has_homework else ''
+ lesson_topic=str(form.get('lesson_topic',''))
+ if not rows('SELECT id FROM users WHERE id=?',s) or topic not in ('',*BANK) or lesson_topic not in ('',*BANK) or not title:raise web.HTTPBadRequest(text='Проверь поля')
+ if sid and not rows("SELECT id FROM schedule WHERE id=? AND student=? AND status IN ('planned','rescheduled') AND (course!='python' OR ?='')",sid,s,topic):raise web.HTTPBadRequest(text='Занятие уже закрыто или не найдено')
  content=f.file.read() if getattr(f,'file',None) else b''
- attachment=read_homework_file(form.get('attachment'))
+ attachment=read_homework_file(form.get('attachment')) if has_homework else None
  if content and (not content.startswith(b'%PDF-') or len(content)>19*1024*1024):raise web.HTTPBadRequest(text='PDF до 19 МБ')
- deadline=form.get('deadline') or (datetime.now(ZoneInfo('Europe/Moscow'))+timedelta(days=7)).replace(tzinfo=None).isoformat(timespec='minutes')
+ deadline=(form.get('deadline') or (datetime.now(MSK)+timedelta(days=7)).replace(tzinfo=None).isoformat(timespec='minutes')) if has_homework else None
  try:
-  if form.get('deadline'):
+  if has_homework and form.get('deadline'):
    local_deadline=datetime.fromisoformat(deadline)
    if local_deadline.tzinfo:raise ValueError()
    deadline=moscow_time(local_deadline,time_zone(u)).isoformat(timespec='minutes')
@@ -174,9 +196,9 @@ async def upload_inner(r):
    from aiogram.types import BufferedInputFile
    sent=await bot.send_document(s,BufferedInputFile(content,filename=filename),caption='Конспект: '+title[:200]);fileid=sent.document.file_id
  with db:
-  lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course) VALUES(?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,rows('SELECT course FROM schedule WHERE id=?',sid)[0]['course'] if sid else 'ege')).lastrowid
+  lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course,lesson_topic,has_homework) VALUES(?,?,?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,rows('SELECT course FROM schedule WHERE id=?',sid)[0]['course'] if sid else 'ege',lesson_topic,int(has_homework))).lastrowid
   if attachment:db.execute('INSERT INTO homework_files VALUES (?,?,?,?)',(lid,'assignment',*attachment))
-  if sid:db.execute("UPDATE schedule SET status='completed',lesson=?,title=?,topic=?,note=? WHERE id=?",(lid,title,topic,str(form.get('note','')),sid))
+  if sid:db.execute("UPDATE schedule SET status='completed',lesson=?,title=?,topic=?,note=?,lesson_topic=? WHERE id=?",(lid,title,topic,str(form.get('note','')),lesson_topic,sid))
  return web.json_response({'ok':True})
 
 async def answer(r):
@@ -194,22 +216,40 @@ async def draft(r):
  return web.json_response({'ok':True})
 
 async def schedule(r):
+ async with upload_lock:return await schedule_inner(r)
+
+async def schedule_inner(r):
  uid=auth(r)
  if uid not in ADMINS:raise web.HTTPForbidden()
  zone=time_zone(uid)
  d=await r.json();sid=int(d.get('id') or 0);old=rows('SELECT * FROM schedule WHERE id=?',sid) if sid else []
  if sid and not old:raise web.HTTPNotFound()
+ if d.get('reschedule'):
+  if not old or old[0]['status'] not in ('planned','rescheduled'):raise web.HTTPBadRequest(text='Занятие закрыто')
+  slot=old[0]
+  try:
+   wall=datetime.fromisoformat(d['start'])
+   if wall.tzinfo:raise ValueError()
+   start=moscow_time(wall,zone).isoformat(timespec='minutes')
+  except (ValueError,KeyError,TypeError):
+   raise web.HTTPBadRequest(text='Укажите новую дату и время')
+  if start==slot['start']:raise web.HTTPBadRequest(text='Выберите другое время')
+  existing=[item for item in weekly_conflicts(slot['student']) if item['id']!=sid]
+  ensure_free(datetime.fromisoformat(start),slot['duration'],existing)
+  write("UPDATE schedule SET start=?,status='rescheduled',rescheduled_from=COALESCE(rescheduled_from,start) WHERE id=?",start,sid)
+  return web.json_response({'ok':True})
  if d.get('cancel') or d.get('complete') or d.get('missed'):
-  if not old or old[0]['status']!='planned':raise web.HTTPBadRequest(text='Занятие закрыто')
+  if not old or old[0]['status'] not in ('planned','rescheduled'):raise web.HTTPBadRequest(text='Занятие закрыто')
   write('UPDATE schedule SET status=? WHERE id=?','cancelled' if d.get('cancel') else 'missed' if d.get('missed') else 'completed',sid);return web.json_response({'ok':True})
  try:
-  start=datetime.fromisoformat(d['start']);duration=int(d['duration']);st=int(d['student']);title=str(d['title']).strip();topic=d.get('topic','');rate=int(d.get('rate',0));course=d.get('course','ege');end=date.fromisoformat(d.get('end') or start.date().isoformat());scope=d.get('scope','one')
-  if start.tzinfo or not 1<=duration<=480 or not 0<=rate<=1000000 or not title or topic not in ['',*BANK] or course not in ('ege','python') or (course=='python' and topic) or not rows('SELECT id FROM users WHERE id=?',st) or not 0<=(end-start.date()).days<=370:raise ValueError()
+  start=datetime.fromisoformat(d['start']);duration=int(d['duration']);st=int(d['student']);title=str(d['title']).strip();topic=d.get('topic','');rate=int(d.get('rate',0));course=d.get('course','ege');end=date.fromisoformat(d.get('end') or start.date().isoformat());scope=d.get('scope','one');lesson_topic=str(d.get('lesson_topic',old[0]['lesson_topic'] if old else ''))
+  if start.tzinfo or not 1<=duration<=480 or not 0<=rate<=1000000 or not title or lesson_topic not in ('',*BANK) or topic not in ['',*BANK] or course not in ('ege','python') or (course=='python' and topic) or not rows('SELECT id FROM users WHERE id=?',st) or not 0<=(end-start.date()).days<=370:raise ValueError()
  except Exception:raise web.HTTPBadRequest(text='Проверь поля расписания')
- if old and old[0]['status']!='planned':raise web.HTTPBadRequest(text='Занятие закрыто')
+ if old and old[0]['status'] not in ('planned','rescheduled'):raise web.HTTPBadRequest(text='Занятие закрыто')
  series=old[0]['series'] if old else secrets.token_hex(12);targets=old
  if old and series and scope=='future' and (st!=old[0]['student'] or course!=old[0]['course']):raise web.HTTPBadRequest(text='Нельзя менять ученика или курс всей серии')
- if old and series and scope=='future':targets=rows("SELECT * FROM schedule WHERE series=? AND start>=? AND status='planned' ORDER BY start",series,old[0]['start'])
+ if old and series and scope=='future' and old[0]['status']=='planned':
+  targets=rows("SELECT * FROM schedule WHERE series=? AND start>=? AND status='planned' ORDER BY start",series,old[0]['start'])
  if old:
   old_wall=local_time(old[0]['start'],zone)
   offset=start-old_wall
@@ -224,8 +264,9 @@ async def schedule(r):
   for ident,dt,x in dates:
    # Future series changes preserve individually planned topics after the selected lesson.
    t,bank=(x['title'],x['topic']) if x and ident!=sid else (title,topic)
-   if ident:db.execute('UPDATE schedule SET student=?,title=?,topic=?,start=?,duration=?,rate=?,course=? WHERE id=?',(st,t,bank,dt.isoformat(timespec='minutes'),duration,rate,course,ident))
-   else:db.execute('INSERT INTO schedule(student,title,topic,start,duration,rate,course,series,recurring) VALUES(?,?,?,?,?,?,?,?,?)',(st,t,bank,dt.isoformat(timespec='minutes'),duration,rate,course,series,int(bool(d.get('end')))))
+   teaching_topic=x['lesson_topic'] if x and ident!=sid else lesson_topic
+   if ident:db.execute('UPDATE schedule SET student=?,title=?,topic=?,start=?,duration=?,rate=?,course=?,lesson_topic=? WHERE id=?',(st,t,bank,dt.isoformat(timespec='minutes'),duration,rate,course,teaching_topic,ident))
+   else:db.execute('INSERT INTO schedule(student,title,topic,start,duration,rate,course,series,recurring,lesson_topic) VALUES(?,?,?,?,?,?,?,?,?,?)',(st,t,bank,dt.isoformat(timespec='minutes'),duration,rate,course,series,int(bool(d.get('end'))),teaching_topic))
  return web.json_response({'ok':True})
 
 async def resend(r):
@@ -288,19 +329,24 @@ def ensure_free(start,duration,existing):
    raise web.HTTPConflict(text='Пересечение занятий: '+start.isoformat(timespec='minutes'))
 
 async def weekly_series(r):
+ async with upload_lock:return await weekly_series_inner(r)
+
+async def weekly_series_inner(r):
  uid=auth(r)
  if uid not in ADMINS:raise web.HTTPForbidden()
  zone=time_zone(uid)
  d=await r.json()
  now=datetime.now(MSK).replace(tzinfo=None,second=0,microsecond=0)
  targets=rows("""SELECT * FROM schedule WHERE series=? AND recurring=1
- AND status='planned' AND start>=? ORDER BY start""",str(d.get('series','')),now.isoformat(timespec='minutes'))
+ AND status IN ('planned','rescheduled') AND start>=? ORDER BY start""",str(d.get('series','')),now.isoformat(timespec='minutes'))
  if not targets:raise web.HTTPNotFound(text='Будущих занятий в этой серии нет')
  if d.get('action')=='delete':
   with db:
    db.executemany('DELETE FROM schedule WHERE id=?',[(slot['id'],) for slot in targets])
   return web.json_response({'ok':True})
  if d.get('action')!='edit':raise web.HTTPBadRequest()
+ targets=[slot for slot in targets if slot['status']=='planned']
+ if not targets:raise web.HTTPNotFound(text='В серии остались только перенесённые уроки. Измените их в журнале.')
  try:
   day=int(d['day']);clock=datetime.strptime(d['time'],'%H:%M').time()
   duration=int(d['duration']);rate=int(d['rate'])
@@ -381,7 +427,7 @@ async def unschedule_student(r):
  if not rows('SELECT id FROM users WHERE id=?',st):raise web.HTTPNotFound()
  async with upload_lock:
   with db:
-   removed=db.execute("DELETE FROM schedule WHERE student=? AND status='planned' AND lesson IS NULL",(st,)).rowcount
+   removed=db.execute("DELETE FROM schedule WHERE student=? AND status IN ('planned','rescheduled') AND lesson IS NULL",(st,)).rowcount
  return web.json_response({'ok':True,'removed':removed})
 
 async def reset_students(r):
@@ -413,6 +459,28 @@ def purge_student_records(where,ids):
   db.execute(f'DELETE FROM users WHERE id {where}',ids)
  return web.json_response({'ok':True})
 
+async def replace_pdf(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ form=await r.post()
+ try:lesson_id=int(form.get('lesson',''))
+ except ValueError:raise web.HTTPBadRequest()
+ async with upload_lock:
+  if not rows('SELECT id FROM lessons WHERE id=?',lesson_id):raise web.HTTPNotFound()
+  field=form.get('pdf')
+  content=field.file.read(19*1024**2+1) if getattr(field,'file',None) else b''
+  if not content.startswith(b'%PDF-') or len(content)>19*1024**2:
+   raise web.HTTPBadRequest(text='Выберите PDF до 19 МБ')
+  filename=Path(field.filename.replace('\\','/')).name
+  filename=''.join(c for c in filename if c.isprintable()).strip()[:180] or 'Презентация.pdf'
+  storage=secrets.token_hex(24)+'.pdf'
+  (DATA/storage).write_bytes(content)
+  try:
+   write("UPDATE lessons SET localfile=?,filename=?,file='' WHERE id=?",storage,filename,lesson_id)
+  except sqlite3.Error:
+   (DATA/storage).unlink(missing_ok=True)
+   raise
+ return web.json_response({'ok':True})
+
 async def pdf(r):
  u=auth(r);st=student(r,u);ls=rows('SELECT * FROM lessons WHERE id=? AND student=?',int(r.query['lesson']),st)
  if not ls:raise web.HTTPForbidden()
@@ -427,7 +495,7 @@ async def pdf(r):
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 def create_app():
  app=web.Application(client_max_size=30*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.post('/api/replace_pdf',replace_pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def main():
