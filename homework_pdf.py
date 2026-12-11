@@ -1,13 +1,13 @@
 import re
 from functools import lru_cache
 
-import fitz
+import pymupdf
 
 
 @lru_cache(maxsize=32)
 def page_layout(path, topic, keys, python=False):
     """Locate labelled homework slides while keeping unlabelled PDFs browsable."""
-    with fitz.open(path) as document:
+    with pymupdf.open(path) as document:
         if document.is_encrypted or not 1 <= len(document) <= 180:
             raise ValueError('Нужен PDF без пароля и не длиннее 180 страниц')
         texts = [page.get_text() for page in document]
@@ -34,9 +34,9 @@ def page_layout(path, topic, keys, python=False):
 
 
 def render_page(path, page):
-    with fitz.open(path) as document:
+    with pymupdf.open(path) as document:
         if document.is_encrypted or not 1 <= page <= len(document) or len(document) > 180:
             raise ValueError('Страница не найдена')
         source = document[page - 1]
         scale = 1360 / max(source.rect.width, source.rect.height)
-        return source.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False).tobytes('png')
+        return source.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False).tobytes('png')
