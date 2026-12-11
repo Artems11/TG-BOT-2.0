@@ -35,12 +35,23 @@ for table,column,definition in (
  ('lessons','homework_filename',"TEXT NOT NULL DEFAULT ''"),
  ('lessons','homework_localfile',"TEXT NOT NULL DEFAULT ''"),
  ('attempts','points','INTEGER'),
+ ('users','color',"TEXT NOT NULL DEFAULT '#5c7fce'"),
 ):
  if column not in [row[1] for row in db.execute(f'PRAGMA table_info({table})')]:
   db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
 db.execute('CREATE TABLE IF NOT EXISTS homework_templates(topic TEXT PRIMARY KEY,tasks TEXT NOT NULL,filename TEXT NOT NULL,localfile TEXT NOT NULL)')
 db.commit()
-BUILD='0.4.7'
+if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='homework_attachments'").fetchone():
+ with db:
+  db.execute('BEGIN')
+  db.execute("""CREATE TABLE homework_attachments(
+   id INTEGER PRIMARY KEY AUTOINCREMENT,lesson INTEGER NOT NULL,kind TEXT NOT NULL,filename TEXT NOT NULL,content BLOB NOT NULL)""")
+  db.execute("""INSERT INTO homework_attachments(lesson,kind,filename,content)
+   SELECT lesson,kind,filename,content FROM homework_files""")
+db.execute('CREATE INDEX IF NOT EXISTS homework_attachments_lesson ON homework_attachments(lesson,kind)')
+db.execute('CREATE INDEX IF NOT EXISTS attempts_lesson_task ON attempts(lesson,task,id)')
+db.commit()
+BUILD='0.4.8'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -194,6 +205,7 @@ def public_tasks(lesson):
   number=exam_number(lesson['topic'],key)
   item={'id':key,'number':number,'format':answer_format(number),'image':record.get('image'),
         'prompt':record.get('prompt'),'material':record.get('material'),'multiline':'\n' in record['answer']}
+  if number==25:item['rows']=len(record['answer'].split())//2
   if lesson['topic']==GAME_COMBINED:
    item['variant']=int(key.split('_')[1])
    if record.get('image'):item['questions_image']=f"/static/homework/19-21_{item['variant']}-questions.webp"
@@ -272,14 +284,59 @@ def local_pdf_response(localfile,filename):
   'Content-Disposition':content_disposition_header('attachment',filename=filename),
  })
 
+def attachment_groups(lid):
+ groups={}
+ for item in rows('SELECT id,kind,filename FROM homework_attachments WHERE lesson=? ORDER BY id',lid):
+  groups.setdefault(item['kind'],[]).append({'id':item['id'],'name':item['filename']})
+ return groups
+
+def attempt_summary(lid):
+ return {a['task']:{'right':a['right_count'],'wrong':a['wrong_count'],'best':a['best'] or 0}
+  for a in rows("""SELECT task,SUM(correct) AS right_count,SUM(1-correct) AS wrong_count,
+                       MAX(points) AS best FROM attempts WHERE lesson=? GROUP BY task""",lid)}
+
+async def attempt_history(r):
+ uid=auth(r)
+ if uid not in ADMINS:raise web.HTTPForbidden()
+ try:
+  lid=int(r.query['lesson']);before=int(r.query.get('before',2**63-1))
+ except (KeyError,ValueError):raise web.HTTPBadRequest()
+ topic=rows('SELECT topic,task_snapshot FROM lessons WHERE id=? AND student=?',lid,student(r,uid))
+ task=r.query.get('task','')
+ if not topic or task not in lesson_tasks(topic[0]):raise web.HTTPNotFound()
+ attempts=rows("""SELECT id,answer,correct,points FROM attempts
+                  WHERE lesson=? AND task=? AND id<? ORDER BY id DESC LIMIT 31""",lid,task,before)
+ return web.json_response({'attempts':attempts[:30],'next':attempts[29]['id'] if len(attempts)>30 else None})
+
+async def set_student_color(r):
+ uid=auth(r)
+ if uid not in ADMINS:raise web.HTTPForbidden()
+ data=await r.json()
+ try:ident=int(data['student']);color=data['color']
+ except (KeyError,ValueError,TypeError):raise web.HTTPBadRequest()
+ if not isinstance(color,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',color):raise web.HTTPBadRequest(text='Выберите цвет')
+ if ident in ADMINS or not rows('SELECT id FROM users WHERE id=?',ident):raise web.HTTPNotFound()
+ write('UPDATE users SET color=? WHERE id=?',color.lower(),ident)
+ return web.json_response({'ok':True})
+
+def read_homework_files(form):
+ fields=[field for field in form.getall('attachment',[]) if getattr(field,'filename',None)]
+ if len(fields)>10:raise web.HTTPBadRequest(text='Можно выбрать до 10 файлов за раз')
+ items=[read_homework_file(field) for field in fields]
+ if sum(len(content) for _,content in items)>25*1024**2:
+  raise web.HTTPBadRequest(text='Общий объём файлов должен быть не больше 25 МБ')
+ return items
+
 async def state(r):
  u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course,lesson_topic,has_homework,task_snapshot,homework_filename FROM lessons WHERE student=? ORDER BY id DESC',s)
  for l in ls:
-  l['files']={x['kind']:x['filename'] for x in rows('SELECT kind,filename FROM homework_files WHERE lesson=?',l['id'])}
+  l['files']=attachment_groups(l['id'])
   l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}
   l['tasks']=public_tasks(l)
   del l['task_snapshot']
-  l['attempts']=rows('SELECT task,answer,correct,points FROM attempts WHERE lesson=?',l['id'])
+  l['attempt_stats']=attempt_summary(l['id'])
+  l['attempts']=rows('''SELECT task,answer,correct,points FROM attempts WHERE id IN
+                       (SELECT MAX(id) FROM attempts WHERE lesson=? GROUP BY task)''',l['id']) if u not in ADMINS or r.query.get('preview')=='1' else []
 
  schedule_rows=rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course,lesson_topic,rescheduled_from FROM schedule WHERE student=? ORDER BY start',s)
  zone=time_zone(s if r.query.get('preview')=='1' else u)
@@ -291,7 +348,7 @@ async def state(r):
    slot['start']=local_time(slot['start'],zone).isoformat(timespec='minutes')
    if slot['rescheduled_from']:slot['rescheduled_from']=local_time(slot['rescheduled_from'],zone).isoformat(timespec='minutes')
  offset=int(datetime.now(zone).utcoffset().total_seconds()//60)-180
- return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
+ return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'student_color':(rows('SELECT color FROM users WHERE id=?',s) or [{}])[0].get('color','#5c7fce'),'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -307,7 +364,7 @@ async def upload_inner(r):
  if sid and not rows("SELECT id FROM schedule WHERE id=? AND student=? AND status IN ('planned','rescheduled') AND (course!='python' OR ?='')",sid,s,topic):raise web.HTTPBadRequest(text='Занятие уже закрыто или не найдено')
  homework=template_record(topic)
  content=f.file.read() if getattr(f,'file',None) else b''
- attachment=read_homework_file(form.get('attachment')) if has_homework else None
+ attachments=read_homework_files(form) if has_homework else []
  if content and (not content.startswith(b'%PDF-') or len(content)>19*1024*1024):raise web.HTTPBadRequest(text='PDF до 19 МБ')
  deadline=(form.get('deadline') or (datetime.now(MSK)+timedelta(days=7)).replace(tzinfo=None).isoformat(timespec='minutes')) if has_homework else None
  try:
@@ -330,7 +387,8 @@ async def upload_inner(r):
   await bot.send_document(s,FSInputFile(DATA/homework['localfile'],filename=homework['filename']),caption='Домашняя работа: '+title[:185])
  with db:
   lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,rows('SELECT course FROM schedule WHERE id=?',sid)[0]['course'] if sid else 'ege',lesson_topic,int(has_homework),homework['tasks'],homework['filename'],homework['localfile'])).lastrowid
-  if attachment:db.execute('INSERT INTO homework_files VALUES (?,?,?,?)',(lid,'assignment',*attachment))
+  db.executemany('INSERT INTO homework_attachments(lesson,kind,filename,content) VALUES (?,?,?,?)',
+                 [(lid,'assignment',filename,content) for filename,content in attachments])
   if sid:db.execute("UPDATE schedule SET status='completed',lesson=?,title=?,topic=?,note=?,lesson_topic=? WHERE id=?",(lid,title,topic,str(form.get('note','')),lesson_topic,sid))
  return web.json_response({'ok':True})
 
@@ -533,9 +591,13 @@ async def submit_homework_file(r):
  if not lessons[0]['has_homework'] or (task not in tasks if tasks else bool(task)):
   raise web.HTTPBadRequest(text='Выберите номер задания')
  kind='submission:'+task if task else 'submission'
- attachment=read_homework_file(form.get('attachment'))
- if not attachment:raise web.HTTPBadRequest(text='Выберите файл')
- write('INSERT OR REPLACE INTO homework_files VALUES (?,?,?,?)',lid,kind,*attachment)
+ attachments=read_homework_files(form)
+ if not attachments:raise web.HTTPBadRequest(text='Выберите файлы')
+ with db:
+  db.executemany('''INSERT INTO homework_attachments(lesson,kind,filename,content)
+                   SELECT ?,?,?,? WHERE NOT EXISTS (
+                    SELECT 1 FROM homework_attachments WHERE lesson=? AND kind=? AND filename=? AND content=?
+                   )''',[(lid,kind,filename,content)*2 for filename,content in attachments])
  return web.json_response({'ok':True})
 
 async def homework_material(r):
@@ -552,8 +614,11 @@ async def download_homework_file(r):
  uid=auth(r);st=student(r,uid)
  try:lid=int(r.query.get('lesson',''))
  except ValueError:raise web.HTTPBadRequest()
- matches=rows("""SELECT hf.filename,hf.content FROM homework_files hf
- JOIN lessons l ON l.id=hf.lesson WHERE l.id=? AND hf.kind=? AND l.student=?""",lid,r.query.get('kind'),st)
+ try:file_id=int(r.query['file']) if 'file' in r.query else None
+ except ValueError:raise web.HTTPBadRequest()
+ matches=rows("""SELECT hf.filename,hf.content FROM homework_attachments hf
+ JOIN lessons l ON l.id=hf.lesson WHERE l.id=? AND hf.kind=? AND l.student=?
+ AND (? IS NULL OR hf.id=?) ORDER BY hf.id""",lid,r.query.get('kind'),st,file_id,file_id)
  if not matches:raise web.HTTPNotFound(text='Файл не найден')
  item=matches[0]
  return web.Response(body=item['content'],content_type='application/octet-stream',
@@ -592,7 +657,7 @@ def purge_student_records(where,ids):
  with closing(sqlite3.connect(backup)) as copy:
   db.backup(copy)
  with db:
-  for table in ('attempts','drafts','homework_files','schedule','lessons','payments','plans','invites'):
+  for table in ('attempts','drafts','homework_files','homework_attachments','schedule','lessons','payments','plans','invites'):
    db.execute(f'DELETE FROM {table}')
   for table in ('sessions','login_codes'):
    db.execute(f'DELETE FROM {table} WHERE uid {where}',ids)
@@ -614,8 +679,8 @@ async def pdf(r):
  buf=io.BytesIO();await bot.download(l['file'],destination=buf);return web.Response(body=buf.getvalue(),content_type='application/pdf',headers=headers)
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 def create_app():
- app=web.Application(client_max_size=30*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app=web.Application(client_max_size=46*1024**2)
+ app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def main():
