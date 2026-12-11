@@ -843,7 +843,7 @@ function stopImageDrag(event){
 const panEvents='onpointerdown="startImageDrag(event)" onpointermove="moveImageDrag(event)" onpointerup="stopImageDrag(event)" onpointercancel="stopImageDrag(event)" onlostpointercapture="stopImageDrag(event)" onauxclick="if(event.button===1)event.preventDefault()"';
 window.addEventListener('resize',fitWorkImages);
 function newHomework(lesson){
- return Boolean(lesson.issued_at&&!lesson.viewed_at&&!lesson.submitted_at&&!lesson.python_submission);
+ return Boolean(lesson?.issued_at&&!lesson.viewed_at&&!lesson.submitted_at&&!lesson.python_submission);
 }
 function markHomeworkViewed(lesson){
  if(!lesson||!newHomework(lesson))return;
