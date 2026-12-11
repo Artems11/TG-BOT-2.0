@@ -33,6 +33,11 @@ for table,column,definition in (
  ('lessons','lesson_topic',"TEXT NOT NULL DEFAULT ''"),
  ('lessons','has_homework','INTEGER NOT NULL DEFAULT 1'),
  ('lessons','task_snapshot','TEXT'),
+ ('lessons','issued_at','TEXT'),
+ ('lessons','viewed_at','TEXT'),
+ ('lessons','submitted_at','TEXT'),
+ ('lessons','deadline_days','INTEGER NOT NULL DEFAULT 7'),
+ ('lessons','correction_of','INTEGER'),
  ('lessons','homework_filename',"TEXT NOT NULL DEFAULT ''"),
  ('lessons','homework_localfile',"TEXT NOT NULL DEFAULT ''"),
  ('attempts','points','INTEGER'),
@@ -54,8 +59,9 @@ if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='home
 db.execute('CREATE INDEX IF NOT EXISTS homework_attachments_lesson ON homework_attachments(lesson,kind)')
 db.execute('CREATE INDEX IF NOT EXISTS attempts_lesson_task ON attempts(lesson,task,id)')
 db.execute('CREATE TABLE IF NOT EXISTS python_submissions(lesson INTEGER PRIMARY KEY, code TEXT NOT NULL)')
+db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(correction_of) WHERE correction_of IS NOT NULL')
 db.commit()
-BUILD='0.5.0'
+BUILD='0.5.1'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -453,8 +459,70 @@ def read_homework_files(form):
   raise web.HTTPBadRequest(text='Общий объём файлов должен быть не больше 25 МБ')
  return items
 
+def moscow_stamp():
+ return datetime.now(MSK).replace(tzinfo=None,microsecond=0)
+
+def iso_time(value):
+ return value.isoformat(timespec='seconds')
+
+def correction_for(lid):
+ return db.execute('SELECT id FROM lessons WHERE correction_of=?', (lid,)).fetchone()
+
+def create_error_review(lesson,wrong):
+ if lesson['correction_of'] or not wrong:return None
+ existing=correction_for(lesson['id'])
+ if existing:return existing['id']
+ tasks={key:task for key,task in lesson_tasks(lesson).items() if key in wrong}
+ localfile,filename=homework_source(lesson)
+ now=moscow_stamp()
+ days=lesson['deadline_days']
+ cur=db.execute("""INSERT INTO lessons
+ (student,title,file,filename,topic,deadline,localfile,course,lesson_topic,has_homework,
+  task_snapshot,homework_filename,homework_localfile,issued_at,deadline_days,correction_of)
+ VALUES(?,?,'','',?,?,'','ege',?,1,?,?,?,?,?,?)""",
+ (lesson['student'],'Работа над ошибками · '+lesson['title'],lesson['topic'],
+  iso_time(now+timedelta(days=days)),lesson['lesson_topic'],json.dumps(tasks,ensure_ascii=False),
+  filename,localfile,iso_time(now),days,lesson['id']))
+ lid=cur.lastrowid
+ db.execute("""INSERT INTO homework_attachments(lesson,kind,filename,content)
+ SELECT ?,kind,filename,content FROM homework_attachments WHERE lesson=? AND kind='assignment'""",(lid,lesson['id']))
+ return lid
+
+def close_preexisting_homework():
+ candidates=rows("""SELECT * FROM lessons
+  WHERE has_homework=1 AND course!='python' AND submitted_at IS NULL
+  AND EXISTS(SELECT 1 FROM attempts WHERE lesson=lessons.id)""")
+ with db:
+  for lesson in candidates:
+   tasks=lesson_tasks(lesson)
+   attempts=attempt_summary(lesson['id'])
+   if tasks and set(tasks)<=set(attempts):
+    db.execute('UPDATE lessons SET submitted_at=? WHERE id=?',(iso_time(moscow_stamp()),lesson['id']))
+
+async def open_error_review(r):
+ uid=auth(r);data=await r.json()
+ try:lid=int(data['lesson'])
+ except (ValueError,TypeError,KeyError):raise web.HTTPBadRequest()
+ matches=rows('SELECT * FROM lessons WHERE id=? AND student=?',lid,student(r,uid))
+ if not matches or not matches[0]['submitted_at'] or matches[0]['correction_of']:raise web.HTTPNotFound()
+ lesson=matches[0]
+ stats=attempt_summary(lid)
+ wrong={key for key in lesson_tasks(lesson) if not stats.get(key,{}).get('right')}
+ if not wrong:raise web.HTTPNotFound()
+ with db:
+  result=create_error_review(lesson,wrong)
+ return web.json_response({'lesson':result})
+
+async def view_homework(r):
+ uid=auth(r);data=await r.json()
+ try:lid=int(data['lesson'])
+ except (KeyError,ValueError,TypeError):raise web.HTTPBadRequest()
+ write("""UPDATE lessons SET viewed_at=? WHERE id=? AND student=? AND has_homework=1
+          AND issued_at IS NOT NULL AND viewed_at IS NULL""",iso_time(moscow_stamp()),lid,student(r,uid))
+ return web.json_response({'ok':True})
+
 async def state(r):
- u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile,localfile FROM lessons WHERE student=? ORDER BY id DESC',s)
+ u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile,localfile,issued_at,viewed_at,submitted_at,deadline_days,correction_of FROM lessons WHERE student=? ORDER BY id DESC',s)
  for l in ls:
   page_file,page_name=homework_source(l)
   l['homework_filename']=page_name if page_file!=l['localfile'] else ''
@@ -464,8 +532,13 @@ async def state(r):
   l['files']=attachment_groups(l['id'])
   l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}
   l['tasks']=public_tasks(l)
-  del l['task_snapshot']
   l['attempt_stats']=attempt_summary(l['id'])
+  if l['submitted_at']:
+   l['correct_answers']={key:task['answer'] for key,task in lesson_tasks(l).items()
+                         if not l['attempt_stats'].get(key,{}).get('right')}
+   review=correction_for(l['id'])
+   l['correction_id']=review['id'] if review else None
+  del l['task_snapshot']
   l['attempts']=rows('''SELECT task,answer,correct,points FROM attempts WHERE id IN
                        (SELECT MAX(id) FROM attempts WHERE lesson=? GROUP BY task)''',l['id']) if u not in ADMINS or r.query.get('preview')=='1' else []
 
@@ -504,13 +577,16 @@ async def upload_inner(r):
  content=f.file.read() if getattr(f,'file',None) else b''
  attachments=read_homework_files(form) if has_homework else []
  if content and (not content.startswith(b'%PDF-') or len(content)>19*1024*1024):raise web.HTTPBadRequest(text='PDF до 19 МБ')
- deadline=(form.get('deadline') or (datetime.now(MSK)+timedelta(days=7)).replace(tzinfo=None).isoformat(timespec='minutes')) if has_homework else None
+ issued=moscow_stamp() if has_homework else None
  try:
-  if has_homework and form.get('deadline'):
-   local_deadline=datetime.fromisoformat(deadline)
+  days=int(form.get('deadline_days','7'))
+  if not 1<=days<=365:raise ValueError()
+  deadline=iso_time(issued+timedelta(days=days)) if issued else None
+  if issued and form.get('deadline') and 'deadline_days' not in form:
+   local_deadline=datetime.fromisoformat(form['deadline'])
    if local_deadline.tzinfo:raise ValueError()
-   deadline=moscow_time(local_deadline,time_zone(u)).isoformat(timespec='minutes')
- except ValueError:raise web.HTTPBadRequest(text='Неверный дедлайн')
+   deadline=iso_time(moscow_time(local_deadline,time_zone(u)))
+ except ValueError:raise web.HTTPBadRequest(text='Укажите срок от 1 до 365 дней')
  filename=f.filename if content else ''; localfile=''; fileid=''
  real_student=s>0 and not rows('SELECT id FROM users WHERE id=? AND test=1',s)
  if content:
@@ -524,7 +600,7 @@ async def upload_inner(r):
   from aiogram.types import FSInputFile
   await bot.send_document(s,FSInputFile(homework_pdf_path(homework['localfile']),filename=homework['filename']),caption='Домашняя работа: '+title[:185])
  with db:
-  lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,course,lesson_topic,int(has_homework),homework['tasks'],homework['filename'],homework['localfile'])).lastrowid
+  lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile,issued_at,deadline_days) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,course,lesson_topic,int(has_homework),homework['tasks'],homework['filename'],homework['localfile'],iso_time(issued) if issued else None,days)).lastrowid
   db.executemany('INSERT INTO homework_attachments(lesson,kind,filename,content) VALUES (?,?,?,?)',
                  [(lid,'assignment',filename,content) for filename,content in attachments])
   if sid:db.execute("UPDATE schedule SET status='completed',lesson=?,title=?,topic=?,note=?,lesson_topic=?,course=? WHERE id=?",(lid,title,topic,str(form.get('note','')),lesson_topic,lesson_course,sid))
@@ -537,6 +613,7 @@ async def submit_answers(r):
  lessons=rows('SELECT * FROM lessons WHERE id=? AND student=?',lid,st)
  if not lessons:raise web.HTTPForbidden()
  lesson=lessons[0]
+ if lesson['submitted_at']:raise web.HTTPConflict(text='Домашка уже проверена')
  tasks=lesson_tasks(lesson)
  if not tasks or lesson['course']=='python' or not isinstance(answers,dict) or any(key not in tasks for key in answers):
   raise web.HTTPBadRequest(text='Проверьте бланк ответов')
@@ -557,12 +634,14 @@ async def submit_answers(r):
  with db:
   db.executemany('INSERT INTO attempts(lesson,task,answer,correct,points) VALUES(?,?,?,?,?)',attempts)
   db.executemany('INSERT OR REPLACE INTO drafts VALUES(?,?,?)',drafts)
- return web.json_response({'checked':len(attempts),'right':sum(row[3] for row in attempts)})
+  db.execute('UPDATE lessons SET submitted_at=? WHERE id=?',(iso_time(moscow_stamp()),lid))
+  review=create_error_review(lesson,{row[1] for row in attempts if not row[3]})
+ return web.json_response({'checked':len(attempts),'right':sum(row[3] for row in attempts),'correction_id':review})
 
 async def draft(r):
- u=auth(r);s=student(r,u);d=await r.json();lid=int(d['lesson']);k=str(d['task']);ls=rows('SELECT topic,task_snapshot FROM lessons WHERE id=? AND student=?',lid,s)
+ u=auth(r);s=student(r,u);d=await r.json();lid=int(d['lesson']);k=str(d['task']);ls=rows('SELECT topic,task_snapshot,submitted_at FROM lessons WHERE id=? AND student=?',lid,s)
  if not ls or k not in lesson_tasks(ls[0]):raise web.HTTPForbidden()
- if not rows('SELECT id FROM attempts WHERE lesson=? AND task=? AND correct=1',lid,k):write('INSERT OR REPLACE INTO drafts VALUES(?,?,?)',lid,k,str(d['answer'])[:4000])
+ if not ls[0]['submitted_at'] and not rows('SELECT id FROM attempts WHERE lesson=? AND task=? AND correct=1',lid,k):write('INSERT OR REPLACE INTO drafts VALUES(?,?,?)',lid,k,str(d['answer'])[:4000])
  return web.json_response({'ok':True})
 
 async def schedule(r):
@@ -775,8 +854,9 @@ async def submit_homework_file(r):
  form=await r.post()
  try:lid=int(form.get('lesson',''))
  except ValueError:raise web.HTTPBadRequest(text='Выберите домашнее задание')
- lessons=rows('SELECT topic,task_snapshot,has_homework FROM lessons WHERE id=? AND student=?',lid,st)
+ lessons=rows('SELECT topic,task_snapshot,has_homework,submitted_at FROM lessons WHERE id=? AND student=?',lid,st)
  if not lessons:raise web.HTTPNotFound()
+ if lessons[0]['submitted_at']:raise web.HTTPConflict(text='Домашка уже проверена')
  task=str(form.get('task',''))
  tasks=lesson_tasks(lessons[0])
  if not lessons[0]['has_homework'] or (task not in tasks if tasks else bool(task)):
@@ -867,8 +947,9 @@ async def pdf(r):
  buf=io.BytesIO();await bot.download(l['file'],destination=buf);return web.Response(body=buf.getvalue(),content_type='application/pdf',headers=headers)
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 def create_app():
+ close_preexisting_homework()
  app=web.Application(client_max_size=46*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/submit-answers',submit_answers),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def main():
