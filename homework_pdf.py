@@ -1,0 +1,42 @@
+import re
+from functools import lru_cache
+
+import fitz
+
+
+@lru_cache(maxsize=32)
+def page_layout(path, topic, keys, python=False):
+    """Locate labelled homework slides while keeping unlabelled PDFs browsable."""
+    with fitz.open(path) as document:
+        if document.is_encrypted or not 1 <= len(document) <= 180:
+            raise ValueError('Нужен PDF без пароля и не длиннее 180 страниц')
+        texts = [page.get_text() for page in document]
+    marker = next((i + 1 for i, text in enumerate(texts)
+                   if re.search(r'домашняя\s+работа', text[:180], re.I)), 0)
+    indices = list(range(marker + 1, len(texts) + 1))
+    if not indices:
+        indices = list(range(1, len(texts) + 1))
+    pages_by_task = {}
+    if not python:
+        number = re.match(r'№ (\d+)', topic)
+        for page in indices:
+            for exam, index in re.findall(r'#\s*(\d+)_(\d+)', texts[page - 1]):
+                task = f'{exam}_{index}' if topic == '№ 19–21' else index if number and exam == number[1] else None
+                if task in keys:
+                    pages_by_task.setdefault(task, []).append(page)
+                    if topic == '№ 19–21' and exam == '19':
+                        for linked in (f'20_{index}', f'21_{index}'):
+                            if linked in keys:
+                                pages_by_task.setdefault(linked, []).append(page)
+        if not pages_by_task and len(indices) == len(keys):
+            pages_by_task = {key: [page] for key, page in zip(keys, indices)}
+    return {'pages': indices, 'tasks': {key: sorted(set(pages)) for key, pages in pages_by_task.items()}}
+
+
+def render_page(path, page):
+    with fitz.open(path) as document:
+        if document.is_encrypted or not 1 <= page <= len(document) or len(document) > 180:
+            raise ValueError('Страница не найдена')
+        source = document[page - 1]
+        scale = 1360 / max(source.rect.width, source.rect.height)
+        return source.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False).tobytes('png')

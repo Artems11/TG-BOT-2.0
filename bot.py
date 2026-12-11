@@ -5,6 +5,7 @@ from aiohttp.helpers import content_disposition_header
 from urllib.parse import parse_qsl, urlsplit, urlunsplit, urlencode
 from datetime import datetime, timedelta, date, timezone
 from zoneinfo import ZoneInfo
+from homework_pdf import page_layout, render_page
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
@@ -50,8 +51,9 @@ if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='home
    SELECT lesson,kind,filename,content FROM homework_files""")
 db.execute('CREATE INDEX IF NOT EXISTS homework_attachments_lesson ON homework_attachments(lesson,kind)')
 db.execute('CREATE INDEX IF NOT EXISTS attempts_lesson_task ON attempts(lesson,task,id)')
+db.execute('CREATE TABLE IF NOT EXISTS python_submissions(lesson INTEGER PRIMARY KEY, code TEXT NOT NULL)')
 db.commit()
-BUILD='0.4.8'
+BUILD='0.4.9'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -165,9 +167,123 @@ async def plan(r):
  if course not in ('ege','python') or not topic or not rows('SELECT id FROM users WHERE id=?',s):raise web.HTTPBadRequest()
  write('INSERT OR REPLACE INTO plans VALUES(?,?,?,?)',s,course,topic,int(bool(d.get('done',False))));return web.json_response({'ok':True})
 
+PYTHON_TOPICS={
+ 'Ввод и вывод данных, переменные':'1',
+ 'Операции с числами':'2',
+ 'Условный оператор':'3',
+ 'Логические операции':'3-5',
+ 'Методы строк':'4',
+ 'Циклы':'5',
+ 'Списки':'6',
+}
+PDF_WORKERS=asyncio.Lock()
+
+def homework_pdf_path(localfile):
+ if not localfile:return None
+ if localfile.startswith('python:'):
+  slug=localfile.removeprefix('python:')
+  if slug not in PYTHON_TOPICS.values():return None
+  return ROOT/'python_handouts'/(slug+'.pdf')
+ return DATA/localfile
+
+def python_assignment(lesson):
+ return lesson['course']=='python' and bool(lesson['has_homework'])
+
+def homework_source(lesson):
+ if lesson['homework_localfile']:
+  return lesson['homework_localfile'],lesson['homework_filename']
+ if lesson['localfile'] and lesson['has_homework']:
+  return lesson['localfile'],lesson['filename']
+ # Older assignments without any conditions can use the current PDF when its keys match.
+ if lesson['has_homework'] and lesson['topic'] in ASSIGNABLE_TOPICS:
+  issued=lesson_tasks(lesson)
+  template=template_record(lesson['topic'])
+  current=json.loads(template['tasks'])
+  if issued and not any(task.get('image') for task in issued.values()) and template['localfile']:
+   if {id:task['answer'] for id,task in issued.items()}=={id:task['answer'] for id,task in current.items()}:
+    return template['localfile'],template['filename']
+ return '', ''
+
+async def bank_preview(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ topic=r.query.get('topic','')
+ if topic not in (*ASSIGNABLE_TOPICS,*PYTHON_TOPICS):raise web.HTTPNotFound()
+ template=template_record(topic)
+ lesson={'topic':topic,'task_snapshot':template['tasks']}
+ return web.json_response({'topic':topic,'filename':template['filename'],'tasks':public_tasks(lesson),
+                           'python':topic in PYTHON_TOPICS})
+
+async def bank_check(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ body=await r.json()
+ topic=body.get('topic')
+ if topic not in ASSIGNABLE_TOPICS:raise web.HTTPNotFound()
+ task=str(body.get('task',''))
+ entry=json.loads(template_record(topic)['tasks']).get(task)
+ answer=body.get('answer')
+ if not entry or not isinstance(answer,str) or not answer.strip() or len(answer)>4000:
+  raise web.HTTPBadRequest(text='Введите ответ')
+ number=exam_number(topic,task)
+ points=score_answer(number,entry['answer'],answer)
+ return web.json_response({'correct':points==(2 if number in (26,27) else 1),'points':points})
+
+def pdf_context(r):
+ uid=auth(r)
+ if 'topic' in r.query:
+  if uid not in ADMINS:raise web.HTTPForbidden()
+  topic=r.query['topic']
+  if topic not in (*ASSIGNABLE_TOPICS,*PYTHON_TOPICS):raise web.HTTPNotFound()
+  template=template_record(topic)
+  return topic,tuple(json.loads(template['tasks'])),homework_pdf_path(template['localfile'])
+ try:lid=int(r.query['lesson'])
+ except (KeyError,ValueError):raise web.HTTPBadRequest()
+ lesson=rows('SELECT * FROM lessons WHERE id=? AND student=?',lid,student(r,uid))
+ if not lesson:raise web.HTTPNotFound()
+ item=lesson[0]
+ location,_=homework_source(item)
+ return item['topic'],tuple(lesson_tasks(item)),homework_pdf_path(location)
+
+async def homework_pages(r):
+ topic,keys,path=pdf_context(r)
+ if not path or not path.is_file():raise web.HTTPNotFound(text='Условие пока не прикреплено')
+ async with PDF_WORKERS:
+  try:data=await asyncio.to_thread(page_layout,str(path),topic,keys,topic in PYTHON_TOPICS)
+  except (ValueError,RuntimeError) as error:raise web.HTTPBadRequest(text='Не удалось открыть слайды PDF') from error
+ return web.json_response(data)
+
+async def homework_page(r):
+ _,_,path=pdf_context(r)
+ if not path or not path.is_file():raise web.HTTPNotFound()
+ try:page=int(r.match_info['number'])
+ except ValueError:raise web.HTTPNotFound()
+ async with PDF_WORKERS:
+  try:image=await asyncio.to_thread(render_page,str(path),page)
+  except (ValueError,RuntimeError) as error:raise web.HTTPNotFound() from error
+ return web.Response(body=image,content_type='image/png',headers={'Cache-Control':'private, max-age=60'})
+
+async def send_python(r):
+ uid=auth(r)
+ form=await r.post()
+ try:lid=int(form.get('lesson',''))
+ except ValueError:raise web.HTTPBadRequest()
+ lesson=rows('SELECT course,has_homework FROM lessons WHERE id=? AND student=?',lid,student(r,uid))
+ if not lesson or not python_assignment(lesson[0]):raise web.HTTPNotFound()
+ code=str(form.get('code','')).rstrip()
+ if len(code)>24000:raise web.HTTPBadRequest(text='Код должен содержать не больше 24 000 символов')
+ attachments=read_homework_files(form)
+ if any(Path(name).suffix.lower() not in ('.py','.png','.jpg','.jpeg','.webp','.gif','.heic','.heif') for name,_ in attachments):
+  raise web.HTTPBadRequest(text='Приложите скриншот или файл .py')
+ if not code.strip() and not attachments and not rows("SELECT 1 FROM homework_attachments WHERE lesson=? AND kind='submission'",lid):
+  raise web.HTTPBadRequest(text='Введите код или выберите файл')
+ with db:
+  db.execute('INSERT OR REPLACE INTO python_submissions(lesson,code) VALUES(?,?)',(lid,code))
+  add_submission_files(lid,'submission',attachments)
+ return web.json_response({'ok':True})
+
 def template_record(topic):
  entries=rows('SELECT * FROM homework_templates WHERE topic=?',topic)
  if entries:return entries[0]
+ if topic in PYTHON_TOPICS:return {'topic':topic,'tasks':'{}','filename':topic+'.pdf','localfile':'python:'+PYTHON_TOPICS[topic]}
  return {'topic':topic,'tasks':json.dumps(BANK.get(topic,{}),ensure_ascii=False),'filename':'','localfile':''}
 
 def lesson_tasks(lesson):
@@ -224,18 +340,19 @@ def pdf_field(field):
 async def get_templates(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  return web.json_response({
-  topic:{'filename':template['filename'],'answers':{key:item['answer'] for key,item in json.loads(template['tasks']).items()}}
-  for topic in ASSIGNABLE_TOPICS for template in [template_record(topic)]
+  topic:{'filename':template['filename'],'python':topic in PYTHON_TOPICS,'answers':{key:item['answer'] for key,item in json.loads(template['tasks']).items()}}
+  for topic in (*ASSIGNABLE_TOPICS,*PYTHON_TOPICS) for template in [template_record(topic)]
  })
 
 async def update_template(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  form=await r.post()
  topic=form.get('topic')
- if topic not in ASSIGNABLE_TOPICS:raise web.HTTPBadRequest(text='Выберите тему')
+ if topic not in (*ASSIGNABLE_TOPICS,*PYTHON_TOPICS):raise web.HTTPBadRequest(text='Выберите тему')
+ is_python=topic in PYTHON_TOPICS
  try:
-  answers=json.loads(form['answers'])
-  if not isinstance(answers,dict) or not answers or len(answers)>120:raise ValueError()
+  answers={} if is_python else json.loads(form['answers'])
+  if not isinstance(answers,dict) or (not answers and not is_python) or len(answers)>120:raise ValueError()
   for key,answer in answers.items():
    pattern=r'(?:19|20|21)_[1-9]\d?' if topic==GAME_COMBINED else r'[1-9]\d?'
    if not re.fullmatch(pattern,key) or not isinstance(answer,str) or not answer.strip() or len(answer)>4000:raise ValueError()
@@ -256,6 +373,7 @@ async def update_template(r):
  except (KeyError,ValueError,TypeError):
   raise web.HTTPBadRequest(text='Проверьте номера и формат ответов. Для № 19–21 в каждом варианте нужны все три ответа.')
  pdf=pdf_field(form.get('pdf'))
+ if is_python and not pdf:raise web.HTTPBadRequest(text='Выберите новый PDF')
  async with upload_lock:
   previous=template_record(topic)
   filename,localfile=previous['filename'],previous['localfile']
@@ -263,6 +381,11 @@ async def update_template(r):
    filename,content=pdf
    localfile=secrets.token_hex(24)+'.pdf'
    (DATA/localfile).write_bytes(content)
+   try:
+    async with PDF_WORKERS:await asyncio.to_thread(page_layout,str(DATA/localfile),topic,tuple(keys),is_python)
+   except (ValueError,RuntimeError) as error:
+    (DATA/localfile).unlink(missing_ok=True)
+    raise web.HTTPBadRequest(text='Выберите читаемый PDF до 180 страниц без пароля') from error
   base=BANK.get(topic,{})
   tasks={key:{**({} if localfile else base.get(key,{})),'answer':answers[key].strip()} for key in keys}
   try:
@@ -278,8 +401,9 @@ async def template_pdf(r):
  return local_pdf_response(template['localfile'],template['filename'])
 
 def local_pdf_response(localfile,filename):
- if not localfile or not (DATA/localfile).is_file():raise web.HTTPNotFound()
- return web.FileResponse(DATA/localfile,headers={
+ path=homework_pdf_path(localfile)
+ if not path or not path.is_file():raise web.HTTPNotFound()
+ return web.FileResponse(path,headers={
   'Cache-Control':'private, no-store','Content-Type':'application/pdf',
   'Content-Disposition':content_disposition_header('attachment',filename=filename),
  })
@@ -328,8 +452,13 @@ def read_homework_files(form):
  return items
 
 async def state(r):
- u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course,lesson_topic,has_homework,task_snapshot,homework_filename FROM lessons WHERE student=? ORDER BY id DESC',s)
+ u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile,localfile FROM lessons WHERE student=? ORDER BY id DESC',s)
  for l in ls:
+  page_file,page_name=homework_source(l)
+  l['homework_filename']=page_name if page_file!=l['localfile'] else ''
+  l['pdf_conditions']=bool(page_file) and not any(task.get('image') for task in lesson_tasks(l).values())
+  l['python_submission']=(rows('SELECT code FROM python_submissions WHERE lesson=?',l['id']) or [None])[0] if python_assignment(l) else None
+  del l['homework_localfile'],l['localfile']
   l['files']=attachment_groups(l['id'])
   l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}
   l['tasks']=public_tasks(l)
@@ -348,7 +477,7 @@ async def state(r):
    slot['start']=local_time(slot['start'],zone).isoformat(timespec='minutes')
    if slot['rescheduled_from']:slot['rescheduled_from']=local_time(slot['rescheduled_from'],zone).isoformat(timespec='minutes')
  offset=int(datetime.now(zone).utcoffset().total_seconds()//60)-180
- return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'student_color':(rows('SELECT color FROM users WHERE id=?',s) or [{}])[0].get('color','#5c7fce'),'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
+ return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'python_topics':list(PYTHON_TOPICS),'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -360,8 +489,14 @@ async def upload_inner(r):
  has_homework=form.get('has_homework','1')=='1'
  topic=topic if has_homework else ''
  lesson_topic=str(form.get('lesson_topic',''))
- if not rows('SELECT id FROM users WHERE id=?',s) or topic not in ('',*BANK) or lesson_topic not in ('',*BANK) or not title:raise web.HTTPBadRequest(text='Проверь поля')
- if sid and not rows("SELECT id FROM schedule WHERE id=? AND student=? AND status IN ('planned','rescheduled') AND (course!='python' OR ?='')",sid,s,topic):raise web.HTTPBadRequest(text='Занятие уже закрыто или не найдено')
+ if not rows('SELECT id FROM users WHERE id=?',s) or not title:
+  raise web.HTTPBadRequest(text='Проверь поля')
+ slot=rows("SELECT course FROM schedule WHERE id=? AND student=? AND status IN ('planned','rescheduled')",sid,s) if sid else []
+ if sid and not slot:raise web.HTTPBadRequest(text='Занятие уже закрыто или не найдено')
+ course=slot[0]['course'] if slot else 'python' if topic in PYTHON_TOPICS else 'ege'
+ choices=PYTHON_TOPICS if course=='python' else BANK
+ if topic and topic not in choices or lesson_topic and lesson_topic not in choices:
+  raise web.HTTPBadRequest(text='Тема не относится к выбранному курсу')
  homework=template_record(topic)
  content=f.file.read() if getattr(f,'file',None) else b''
  attachments=read_homework_files(form) if has_homework else []
@@ -384,9 +519,9 @@ async def upload_inner(r):
    fileid=sent.document.file_id
  if real_student and homework['localfile']:
   from aiogram.types import FSInputFile
-  await bot.send_document(s,FSInputFile(DATA/homework['localfile'],filename=homework['filename']),caption='Домашняя работа: '+title[:185])
+  await bot.send_document(s,FSInputFile(homework_pdf_path(homework['localfile']),filename=homework['filename']),caption='Домашняя работа: '+title[:185])
  with db:
-  lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,rows('SELECT course FROM schedule WHERE id=?',sid)[0]['course'] if sid else 'ege',lesson_topic,int(has_homework),homework['tasks'],homework['filename'],homework['localfile'])).lastrowid
+  lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,course,lesson_topic,int(has_homework),homework['tasks'],homework['filename'],homework['localfile'])).lastrowid
   db.executemany('INSERT INTO homework_attachments(lesson,kind,filename,content) VALUES (?,?,?,?)',
                  [(lid,'assignment',filename,content) for filename,content in attachments])
   if sid:db.execute("UPDATE schedule SET status='completed',lesson=?,title=?,topic=?,note=?,lesson_topic=? WHERE id=?",(lid,title,topic,str(form.get('note','')),lesson_topic,sid))
@@ -439,7 +574,7 @@ async def schedule_inner(r):
   write('UPDATE schedule SET status=? WHERE id=?','cancelled' if d.get('cancel') else 'missed' if d.get('missed') else 'completed',sid);return web.json_response({'ok':True})
  try:
   start=datetime.fromisoformat(d['start']);duration=int(d['duration']);st=int(d['student']);title=str(d['title']).strip();topic=d.get('topic','');rate=int(d.get('rate',0));course=d.get('course','ege');end=date.fromisoformat(d.get('end') or start.date().isoformat());scope=d.get('scope','one');lesson_topic=str(d.get('lesson_topic',old[0]['lesson_topic'] if old else ''))
-  if start.tzinfo or not 1<=duration<=480 or not 0<=rate<=1000000 or not title or lesson_topic not in ('',*BANK) or topic not in ['',*BANK] or course not in ('ege','python') or (course=='python' and topic) or not rows('SELECT id FROM users WHERE id=?',st) or not 0<=(end-start.date()).days<=370:raise ValueError()
+  if start.tzinfo or not 1<=duration<=480 or not 0<=rate<=1000000 or not title or lesson_topic not in ('',*(PYTHON_TOPICS if course=='python' else BANK)) or topic not in ('',*(PYTHON_TOPICS if course=='python' else BANK)) or course not in ('ege','python') or not rows('SELECT id FROM users WHERE id=?',st) or not 0<=(end-start.date()).days<=370:raise ValueError()
  except Exception:raise web.HTTPBadRequest(text='Проверь поля расписания')
  if old and old[0]['status'] not in ('planned','rescheduled'):raise web.HTTPBadRequest(text='Занятие закрыто')
  series=old[0]['series'] if old else secrets.token_hex(12);targets=old
@@ -579,6 +714,12 @@ def read_homework_file(field):
  if len(content)>MAX_HOMEWORK_FILE:raise web.HTTPBadRequest(text='Файл должен быть не больше 10 МБ')
  return filename,content
 
+def add_submission_files(lid,kind,attachments):
+ db.executemany('''INSERT INTO homework_attachments(lesson,kind,filename,content)
+                  SELECT ?,?,?,? WHERE NOT EXISTS (
+                   SELECT 1 FROM homework_attachments WHERE lesson=? AND kind=? AND filename=? AND content=?
+                  )''',[(lid,kind,filename,content)*2 for filename,content in attachments])
+
 async def submit_homework_file(r):
  uid=auth(r);st=student(r,uid)
  form=await r.post()
@@ -594,10 +735,7 @@ async def submit_homework_file(r):
  attachments=read_homework_files(form)
  if not attachments:raise web.HTTPBadRequest(text='Выберите файлы')
  with db:
-  db.executemany('''INSERT INTO homework_attachments(lesson,kind,filename,content)
-                   SELECT ?,?,?,? WHERE NOT EXISTS (
-                    SELECT 1 FROM homework_attachments WHERE lesson=? AND kind=? AND filename=? AND content=?
-                   )''',[(lid,kind,filename,content)*2 for filename,content in attachments])
+  add_submission_files(lid,kind,attachments)
  return web.json_response({'ok':True})
 
 async def homework_material(r):
@@ -657,7 +795,7 @@ def purge_student_records(where,ids):
  with closing(sqlite3.connect(backup)) as copy:
   db.backup(copy)
  with db:
-  for table in ('attempts','drafts','homework_files','homework_attachments','schedule','lessons','payments','plans','invites'):
+  for table in ('attempts','drafts','homework_files','homework_attachments','python_submissions','schedule','lessons','payments','plans','invites'):
    db.execute(f'DELETE FROM {table}')
   for table in ('sessions','login_codes'):
    db.execute(f'DELETE FROM {table} WHERE uid {where}',ids)
@@ -669,7 +807,7 @@ async def pdf(r):
  u=auth(r);st=student(r,u);ls=rows('SELECT * FROM lessons WHERE id=? AND student=?',int(r.query['lesson']),st)
  if not ls:raise web.HTTPForbidden()
  l=ls[0]
- if r.query.get('kind')=='homework':return local_pdf_response(l['homework_localfile'],l['homework_filename'])
+ if r.query.get('kind')=='homework':return local_pdf_response(*homework_source(l))
  filename=l['filename'] or l['title']+'.pdf'
  headers={'Cache-Control':'private, no-store',
           'Content-Disposition':content_disposition_header('attachment',filename=filename)}
@@ -680,7 +818,7 @@ async def pdf(r):
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 def create_app():
  app=web.Application(client_max_size=46*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/answer',answer),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def main():
