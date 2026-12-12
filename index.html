@@ -280,7 +280,6 @@ function progressView(teacher=false){
   </details>`;
  }).join('')}</div></article>`;
 }
-let homeworkTemplates=null,editingTemplate='';
 function activeHomework(){
  const open=state.lessons.filter(lesson=>lesson.has_homework&&!lesson.submitted_at&&
   (lesson.course==='python'? !pythonDone(lesson):lesson.tasks.length?count(lesson)<lesson.tasks.length:!lesson.files?.submission?.length&&!!(lesson.homework_filename||lesson.filename||lesson.files?.assignment)));
@@ -303,28 +302,24 @@ function homeworkDetail(){
  const lesson=state.lessons.find(item=>item.id===activeHomeworkDetail);
  return lesson?`${summary(lesson,false)}`:'';
 }
-async function openTemplates(){
- go('templates');
+async function editBankTemplate(){
+ const topic=bankTopic;
  try{
-  homeworkTemplates=await api('templates');
-  if(!Object.hasOwn(homeworkTemplates,editingTemplate))editingTemplate=state.topics[0];
-  if(page==='templates')render();
+  const templates=await api('templates');
+  if(page!=='bank'||bankTopic!==topic)return;
+  bankTemplate=templates[topic];render();
  }catch(error){err(error)}
 }
-function templateView(){
- if(!homeworkTemplates)return '<article><h2>Шаблоны домашки</h2><p>Загрузка…</p></article>';
- const template=homeworkTemplates[editingTemplate];
- return `<article><h2>Шаблоны домашки</h2>
- <label for="template-topic">Тема</label><select id="template-topic" onchange="editingTemplate=this.value;render()">
- ${courseTopicOptions(editingTemplate)}</select>
+function templateView(template){
+ return `<section><h3>Редактирование шаблона</h3>
  <p>Новые выдачи получат этот PDF и эти ответы. Открытые ранее домашки сохранят свою версию.</p>
- ${template.filename?`<button onclick="downloadTemplate()">Открыть ${esc(template.filename)}</button>`:'<p>Используются встроенные условия, если они есть в банке.</p>'}
+ ${template.filename?`<button onclick="downloadBankPdf()">Открыть ${esc(template.filename)}</button>`:'<p>Используются встроенные условия, если они есть в банке.</p>'}
  <form id="template-form" onsubmit="saveTemplate(event)">
  <label>Новый PDF с условиями<input type="file" name="pdf" accept="application/pdf"></label>
  ${template.python?'<p>Ответы проверяет преподаватель.</p>':`<p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
  <div id="template-answers">${Object.entries(template.answers).map(([id,value])=>templateAnswerRow(id,value)).join('')}</div>
  <button type="button" onclick="addTemplateRow()">+ Номер</button>`}
- <button class="primary">Сохранить шаблон</button></form></article>`;
+ <button class="primary">Сохранить шаблон</button></form></section>`;
 }
 function templateAnswerRow(id='',value=''){
  return `<div class="template-answer"><label>Номер<input name="key" value="${esc(id)}" required></label>
@@ -345,19 +340,19 @@ async function saveTemplate(event){
   if(Object.hasOwn(answers,id)){err(Error('Повторяется номер '+id));return}
   Object.defineProperty(answers,id,{value:values[index],enumerable:true});
  }
- data.set('topic',editingTemplate);data.set('answers',JSON.stringify(answers));
+ const topic=bankTopic;
+ data.set('topic',topic);data.set('answers',JSON.stringify(answers));
  data.delete('key');data.delete('answer');
  const button=form.querySelector('button.primary');button.disabled=true;
  try{
   await api('templates',data);
-  homeworkTemplates=await api('templates');
-  await load();
+  if(page==='bank'&&bankTopic===topic)await selectBankTopic(topic);
   status.className='ok';status.textContent='Шаблон сохранён для будущих выдач';
  }catch(error){err(error);button.disabled=false}
 }
-function downloadTemplate(){
- const topic=editingTemplate;
- downloadPdfFile('/api/template-pdf?'+new URLSearchParams({topic}),homeworkTemplates[topic].filename);
+function downloadBankPdf(){
+ const filename=bankTemplate?.filename||bankData?.filename;
+ if(filename)downloadPdfFile('/api/template-pdf?'+new URLSearchParams({topic:bankTopic}),filename);
 }
 function homeworkPdfButton(lesson){
  return lesson.homework_filename?`<button onclick="openPDF(${lesson.id},true)">Открыть PDF домашки</button>`:'';
@@ -528,7 +523,6 @@ window.addEventListener('popstate',async event=>{
   status.textContent='';
   render();
   if(journalFocus&&!selectedSchedule&&!journalDraft)document.querySelector(journalFocus)?.focus({preventScroll:true});
-  if(page==='templates'&&!homeworkTemplates)await openTemplates();
   if(page==='bank'&&!bankData)await openBank();
  }catch(error){err(error)}finally{restoringCabinet=false}
 });
@@ -538,14 +532,14 @@ function dismissBackdrop(event){
  const box=dialog.getBoundingClientRect();
  if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)dialog.close();
 }
-let bankTopic='',bankData=null,bankTask='',bankResult='';
+let bankTopic='',bankData=null,bankTask='',bankResult='',bankTemplate=null;
 async function openBank(){
  go('bank');
  if(!bankTopic)bankTopic=state.topics[0];
  await selectBankTopic(bankTopic);
 }
 async function selectBankTopic(topic){
- bankTopic=topic;bankData=null;bankTask='';bankResult='';
+ bankTopic=topic;bankData=null;bankTask='';bankResult='';bankTemplate=null;
  render();
  try{
   const data=await api('bank-preview',undefined,{topic});
@@ -560,14 +554,16 @@ function bankView(){
  return `<article><h2>Банк домашек</h2>
   <label for="bank-topic">Тема</label><select id="bank-topic" onchange="selectBankTopic(this.value)">
   ${courseTopicOptions(bankTopic)}</select>
-  ${bankData?`
-   ${bankData.filename?`<button onclick="downloadPdfFile('/api/template-pdf?'+new URLSearchParams({topic:bankTopic}),bankData.filename)">Скачать ${esc(bankData.filename)}</button>`:''}
+  ${bankData?`<p><button onclick="editBankTemplate()" ${bankTemplate?'hidden':''}>Редактировать шаблон</button>
+   ${bankTemplate?'<button onclick="bankTemplate=null;render()">Вернуться к просмотру</button>':''}</p>
+   ${bankTemplate?templateView(bankTemplate):`
+   ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать ${esc(bankData.filename)}</button>`:''}
    ${keys.length?`<label for="bank-task">Прототип</label><select id="bank-task" onchange="bankTask=this.value;bankResult='';render()">${keys.map(id=>`<option value="${esc(id)}" ${id===bankTask?'selected':''}>${esc(id)}</option>`).join('')}</select>`:''}
    ${bankData.filename?homeworkSlides(view,bankData.python?{id:bankTask,labeled:true}:task,bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
    ${task?`<form onsubmit="testBankAnswer(event)"><label for="a0">Пробный ответ</label>
      ${task.format==='text'?`<textarea id="a0" name="answer" rows="2"></textarea>`:structuredAnswer(task,view,0,'',false,true)}
      <button class="primary">Проверить</button><p class="bank-result" role="status">${esc(bankResult)}</p></form>`:''}
-   ${bankData.python?'<p>Python · ученик сдаёт код или файл на ручную проверку.</p>':''}`
+   ${bankData.python?'<p>Python · ученик сдаёт код или файл на ручную проверку.</p>':''}`}`
   :'<p>Загрузка…</p>'}</article>`;
 }
 async function testBankAnswer(event){
@@ -633,58 +629,108 @@ async function showHomeworkPage(section,number){
 let pythonIndex=0;
 const pythonDrafts=new Map();
 function pythonDone(lesson){
- if(lesson.python_submission)return true;
- return !!lesson.python_tasks?.length&&lesson.python_tasks.every(task=>Object.hasOwn(lesson.python_answers||{},task));
+ return Boolean(lesson.submitted_at||lesson.python_submission);
+}
+function pythonDraft(lesson,task){
+ return pythonDrafts.get(lesson.id)?.get(task)||{
+  code:(task?lesson.python_answers?.[task]:lesson.python_submission?.code)||'',
+  files:[]
+ };
+}
+function pythonHasAnswer(lesson,task){
+ const {code,files}=pythonDraft(lesson,task);
+ return Boolean(code.trim()||files.length||lesson.files?.[task?'submission:'+task:'submission']?.length);
+}
+function updatePythonDraft(id,task,field,value){
+ const lesson=state.lessons.find(item=>item.id===id);
+ const drafts=pythonDrafts.get(id)||new Map();
+ drafts.set(task,{...pythonDraft(lesson,task),[field]:value});
+ pythonDrafts.set(id,drafts);
+ const badge=document.querySelector('[data-python-task="'+CSS.escape(task)+'"]');
+ if(!badge)return;
+ const filled=pythonHasAnswer(lesson,task);
+ badge.classList.toggle('drafted',filled);
+ badge.title=filled?'Ответ подготовлен':'Нет ответа';
 }
 function pythonHomework(lesson,teacher){
  const legacy=lesson.python_submission;
  if(teacher){
   const responses=lesson.python_answers||{};
-  return `${legacy?.code?`<section class="python-answer"><h4>Ответ к прежней выдаче</h4><pre>${esc(legacy.code)}</pre></section>`:''}
+  return `${pythonDone(lesson)?'<p class="ok">Домашка отправлена</p>':''}
+  ${legacy?.code?`<section class="python-answer"><h4>Код</h4><pre>${esc(legacy.code)}</pre></section>`:''}
   ${Object.entries(responses).map(([task,code])=>`<details class="weekly-series python-answer"><summary>Задание ${esc(task)} · решение</summary>
    ${code?`<pre>${esc(code)}</pre>`:''}
    ${(lesson.files?.['submission:'+task]||[]).map(file=>homeworkFileButton(lesson,'submission:'+task,file)).join('')}
   </details>`).join('')}`;
  }
- const tasks=lesson.python_tasks||[];
- if(!tasks.length)return pythonAnswerForm(lesson,'',legacy?.code,!!legacy);
- if(!['detail','homework-detail'].includes(page))return `<button onclick="openStudentHomework(${lesson.id})">${pythonDone(lesson)?'Посмотреть ответы Python':'Открыть задания Python'}</button>`;
- const position=Math.min(pythonIndex,tasks.length-1),task=tasks[position];
- const answers=lesson.python_answers||{};
+ const tasks=lesson.python_tasks||[],sent=pythonDone(lesson);
+ if(!['detail','homework-detail'].includes(page))return `<button onclick="openStudentHomework(${lesson.id})">${sent?'Посмотреть ответы Python':'Открыть задания Python'}</button>`;
+ const position=Math.min(pythonIndex,Math.max(0,tasks.length-1)),task=tasks[position]||'';
  return `<div class="python-work">
   <section class="python-input">
-   <div class="numbers" aria-label="Задания Python">${tasks.map((key,index)=>`<button aria-current="${index===position}" class="${Object.hasOwn(answers,key)?'right':''}"
-   onclick="selectPythonTask(${index})">${esc(key)}</button>`).join('')}</div>
-   <h4>Задание ${esc(task)}</h4>${pythonAnswerForm(lesson,task,answers[task],Object.hasOwn(answers,task))}
-   <div class="work-navigation"><button onclick="selectPythonTask(${position-1})" ${position===0?'disabled':''}>← Назад</button>
-   <button onclick="selectPythonTask(${position+1})" ${position===tasks.length-1?'disabled':''}>Далее →</button></div>
+   ${sent?'<p class="ok">Домашка отправлена преподавателю</p>':''}
+   ${tasks.length?`<div class="numbers" aria-label="Задания Python">${tasks.map((key,index)=>`<button aria-current="${index===position}" data-python-task="${esc(key)}"
+    class="${pythonHasAnswer(lesson,key)?(sent?'right':'drafted'):''}" title="${pythonHasAnswer(lesson,key)?(sent?'Ответ отправлен':'Ответ подготовлен'):'Нет ответа'}"
+    onclick="selectPythonTask(${index})">${esc(key)}</button>`).join('')}</div>
+    <h4>Задание ${esc(task)}</h4>`:''}
+   ${pythonAnswerForm(lesson,task,sent)}
+   ${tasks.length>1?`<div class="work-navigation"><button onclick="selectPythonTask(${position-1})" ${position===0?'disabled':''}>← Назад</button>
+    <button onclick="selectPythonTask(${position+1})" ${position===tasks.length-1?'disabled':''}>Далее →</button></div>`:''}
+   ${sent?'':`<button class="primary" onclick="submitPython(${lesson.id},this)">Отправить домашку на проверку</button>`}
   </section>
-  <div>${lesson.pdf_conditions?homeworkSlides(lesson,{id:task,labeled:true}):''}</div></div>`;
+  ${task&&lesson.pdf_conditions?`<div>${homeworkSlides(lesson,{id:task,labeled:true})}</div>`:''}</div>`;
 }
-function pythonAnswerForm(lesson,task,stored,sent){
- const key=lesson.id+':'+task,code=pythonDrafts.get(key)??stored??'';
- return `<section class="python-answer">
- ${sent?'<p class="ok">Решение отправлено преподавателю</p>':''}
- <form autocomplete="off" data-draft="${esc(key)}" onsubmit="submitPython(event,${lesson.id})">
- <input type="hidden" name="task" value="${esc(task)}">
+function pythonAnswerForm(lesson,task,sent){
+ const {code,files}=pythonDraft(lesson,task),kind=task?'submission:'+task:'submission';
+ return `<section class="python-answer" data-lesson="${lesson.id}" data-task="${esc(task)}">
  <label for="python-code-${lesson.id}">Код</label><textarea id="python-code-${lesson.id}" name="code" rows="8" maxlength="24000" spellcheck="false" autocomplete="off"
  placeholder="# напиши свой код здесь или прикрепи его скриншот или файл .py"
- oninput="pythonDrafts.set(this.form.dataset.draft,this.value)">${esc(code)}</textarea>
- <label>Скриншоты или файлы .py<input type="file" name="attachment" accept="image/*,.py" multiple></label>
- <button class="primary" type="submit">${sent?'Обновить решение':'Отправить преподавателю'}</button>
- </form>${(task?lesson.files?.['submission:'+task]||[]:[]).map(file=>homeworkFileButton(lesson,'submission:'+task,file)).join('')}</section>`;
+ ${sent?'readonly':'oninput="changePythonCode(this)"'}>${esc(code)}</textarea>
+ ${sent?'':`<label>Скриншоты или файлы .py<input type="file" accept="image/*,.py" multiple onchange="changePythonFiles(this)"></label>
+ <div data-python-files>${pythonFileSelection(files)}</div>`}
+ ${(lesson.files?.[kind]||[]).map(file=>homeworkFileButton(lesson,kind,file)).join('')}</section>`;
+}
+function pythonFileSelection(files){
+ return files.length?`<p>${files.map(file=>esc(file.name)).join(', ')} <button type="button" onclick="clearPythonFiles(this)">Убрать выбранные файлы</button></p>`:'';
+}
+function changePythonCode(input){
+ const {lesson,task}=input.closest('.python-answer').dataset;
+ updatePythonDraft(Number(lesson),task,'code',input.value);
+}
+function changePythonFiles(input){
+ const section=input.closest('.python-answer'),{lesson,task}=section.dataset,files=Array.from(input.files);
+ if(!files.length)return;
+ updatePythonDraft(Number(lesson),task,'files',files);
+ section.querySelector('[data-python-files]').innerHTML=pythonFileSelection(files);
+}
+function clearPythonFiles(button){
+ const section=button.closest('.python-answer'),{lesson,task}=section.dataset;
+ updatePythonDraft(Number(lesson),task,'files',[]);
+ section.querySelector('[type=file]').value='';
+ section.querySelector('[data-python-files]').replaceChildren();
 }
 function selectPythonTask(index){
  pythonIndex=index;
  render();
 }
-async function submitPython(event,id){
- event.preventDefault();
- const form=event.currentTarget,data=new FormData(form);
- data.set('lesson',id);
- await savePupilChange('python-submission',data,form.querySelector('button'),()=>{
-  pythonDrafts.delete(form.dataset.draft);
-  status.className='ok';status.textContent='Решение отправлено преподавателю';
+async function submitPython(id,button){
+ const lesson=state.lessons.find(item=>item.id===id);
+ if(!lesson||pythonDone(lesson))return;
+ const tasks=lesson.python_tasks?.length?lesson.python_tasks:[''];
+ const filled=tasks.filter(task=>pythonHasAnswer(lesson,task)).length;
+ if(!filled){err(Error('Введите код или прикрепите файл хотя бы к одному заданию'));return}
+ const blanks=tasks.length-filled;
+ if(!confirm((blanks?`Без ответа: ${blanks} из ${tasks.length}. `:'')+'Отправить домашку? После отправки ответы нельзя изменить.'))return;
+ const data=new FormData(),answers={};
+ for(const task of tasks){
+  const {code,files}=pythonDraft(lesson,task);
+  answers[task]=code;
+  for(const file of files)data.append('attachment:'+task,file);
+ }
+ data.set('lesson',id);data.set('answers',JSON.stringify(answers));
+ await savePupilChange('python-submission',data,button,()=>{
+  pythonDrafts.delete(id);
+  status.className='ok';status.textContent='Домашка отправлена преподавателю';
  });
 }
 function mastery(){
@@ -899,8 +945,8 @@ function openCalendarLesson(id){
 }
 function deadlineStatus(lesson){
  if(!lesson||!lesson.has_homework)return '';
- if(lesson.submitted_at)return '<span class="ok">Проверена</span>';
  if(lesson.course==='python'&&pythonDone(lesson))return '<span class="ok">Отправлено преподавателю</span>';
+ if(lesson.submitted_at)return '<span class="ok">Проверена</span>';
  if(lesson.files?.submission?.length&&!lesson.tasks.length)return '<span class="ok">Файл сдан</span>';
  if(!lesson.deadline)return 'Срок не задан';
  const seconds=Date.parse(lesson.deadline+'Z')-Date.parse(zonedNow()+'Z');
@@ -980,7 +1026,7 @@ function topics(value,empty='Без автопроверки / только PDF'
   choices.map(topic=>`<option value="${esc(topic)}" ${topic===value?'selected':''}>${esc(topicLabel(topic))}</option>`).join('');
 }
 function navButton(p,t){return `<button class="${page===p?'primary':''}" onclick="go('${p}')">${t}</button>`}
-function render(){syncCabinetHistory();renderHeader();document.querySelector('#nav').innerHTML=(mode==='teacher'?navButton('calendar','Журнал')+navButton('finance','Финансы')+navButton('students','Ученики')+navButton('history','Архив и ответы')+`<button class="${page==='bank'?'primary':''}" onclick="openBank()">Банк ДЗ</button>`+`<button class="${page==='templates'?'primary':''}" onclick="openTemplates()">Шаблоны ДЗ</button>`:navButton('home','Расписание')+navButton('materials','Архив')+navButton('progress','Прогресс'))+(state.admin?'<button onclick="switchMode()">Сменить роль</button>':'')+(!tg.initData?'<button onclick="api(\'logout\',{}).then(()=>location.reload())">Выйти</button>':'');let html='';
+function render(){syncCabinetHistory();renderHeader();document.querySelector('#nav').innerHTML=(mode==='teacher'?navButton('calendar','Журнал')+navButton('finance','Финансы')+navButton('students','Ученики')+navButton('history','Архив и ответы')+`<button class="${page==='bank'?'primary':''}" onclick="openBank()">Банк ДЗ</button>`:navButton('home','Расписание')+navButton('materials','Архив')+navButton('progress','Прогресс'))+(state.admin?'<button onclick="switchMode()">Сменить роль</button>':'')+(!tg.initData?'<button onclick="api(\'logout\',{}).then(()=>location.reload())">Выйти</button>':'');let html='';
 if(mode==='teacher'){
  if(page==='calendar')html=calendar();if(page==='finance')html=financeView();if(page==='students')html=studentsView();
  if(page==='assign')html=assignmentForm(selectedSchedule);
@@ -992,7 +1038,6 @@ if(mode==='teacher'){
 else if(page==='home')html=studentSchedule();else if(page==='materials')html=archiveView(false);else if(page==='detail')html=studentDetail();else if(page==='progress')html=progressView();else if(page==='homework-detail')html=homeworkDetail();
 if(mode==='teacher'&&page==='history')html=archiveView(true);
 if(mode==='teacher'&&page==='pupil-progress')html=progressView(true);
-if(mode==='teacher'&&page==='templates')html=templateView();
 if(mode==='teacher'&&page==='bank')html=bankView();
 document.body.classList.toggle('journal-page',mode==='teacher'&&page==='calendar');for(const link of app.querySelectorAll('.pdf-page-link[href]'))URL.revokeObjectURL(link.href);app.innerHTML=(html||'<p>Пока нет занятий.</p>');restoreJournal();restorePupilCard();fitWorkImages();mountPdfSlides();let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{const data=lessonFormData(f);data.set('has_homework',f.elements.has_homework.checked?'1':'0');await api('upload',data);clearJournalEditor();status.textContent='Занятие сохранено';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();let button=sf.querySelector('button');button.disabled=true;try{await api('schedule',Object.fromEntries(lessonFormData(sf)));clearJournalEditor();await load()}catch(e){err(e);button.disabled=false}}}
 function summary(lesson,teacher){

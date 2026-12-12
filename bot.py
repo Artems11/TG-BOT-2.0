@@ -282,22 +282,48 @@ async def send_python(r):
  lesson=lessons[0]
  location,_=homework_source(lesson)
  prototypes=await python_prototypes(lesson['topic'],homework_pdf_path(location))
- task=str(form.get('task',''))
- if (task not in prototypes if prototypes else bool(task)):
-  raise web.HTTPBadRequest(text='Выберите номер задания Python')
- kind='submission:'+task if task else 'submission'
- code=str(form.get('code','')).rstrip()
- if len(code)>24000:raise web.HTTPBadRequest(text='Код должен содержать не больше 24 000 символов')
- attachments=read_homework_files(form)
- if any(Path(name).suffix.lower() not in ('.py','.png','.jpg','.jpeg','.webp','.gif','.heic','.heif') for name,_ in attachments):
-  raise web.HTTPBadRequest(text='Приложите скриншот или файл .py')
- if not code.strip() and not attachments and not rows('SELECT 1 FROM homework_attachments WHERE lesson=? AND kind=?',lid,kind):
-  raise web.HTTPBadRequest(text='Введите код или выберите файл')
+ try:answers=json.loads(form.get('answers','{}'))
+ except (ValueError,TypeError):raise web.HTTPBadRequest(text='Некорректный формат ответов')
+ tasks=set(prototypes or [''])
+ if not isinstance(answers,dict) or answers.keys()-tasks or any(not isinstance(code,str) or len(code)>24000 for code in answers.values()):
+  raise web.HTTPBadRequest(text='Проверьте номера заданий и длину кода (до 24 000 символов)')
+ attachments={}
+ total_size=0
+ for field_name,field in form.items():
+  if not field_name.startswith('attachment:'):continue
+  task=field_name.removeprefix('attachment:')
+  if task not in tasks:raise web.HTTPBadRequest(text='Неизвестный номер задания')
+  item=read_homework_file(field)
+  if not item:continue
+  name,content=item
+  if Path(name).suffix.lower() not in ('.py','.png','.jpg','.jpeg','.webp','.gif','.heic','.heif'):
+   raise web.HTTPBadRequest(text='Приложите скриншот или файл .py')
+  files=attachments.setdefault(task,[])
+  files.append(item)
+  total_size+=len(content)
+  if len(files)>10 or total_size>25*1024**2:
+   raise web.HTTPBadRequest(text='До 10 файлов на задание, общий объём до 25 МБ')
  with db:
-  if not rows("SELECT id FROM lessons WHERE id=? AND student=? AND course='python'",lid,st):raise web.HTTPNotFound()
-  if task:db.execute('INSERT OR REPLACE INTO python_task_submissions VALUES(?,?,?)',(lid,task,code))
-  else:db.execute('INSERT OR REPLACE INTO python_submissions(lesson,code) VALUES(?,?)',(lid,code))
-  add_submission_files(lid,kind,attachments)
+  updated=db.execute("""UPDATE lessons SET submitted_at=? WHERE id=? AND student=? AND course='python'
+                        AND has_homework=1 AND submitted_at IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM python_submissions WHERE lesson=?)""",
+                     (iso_time(moscow_stamp()),lid,st,lid))
+  if not updated.rowcount:raise web.HTTPConflict(text='Домашка уже отправлена')
+  has_solution=False
+  saved={row['task']:row['code'] for row in rows('SELECT task,code FROM python_task_submissions WHERE lesson=?',lid)}
+  for task in tasks:
+   kind='submission:'+task if task else 'submission'
+   code=answers.get(task,saved.get(task,'')).rstrip()
+   files=attachments.get(task,[])
+   if not code.strip() and not files and not rows('SELECT 1 FROM homework_attachments WHERE lesson=? AND kind=?',lid,kind):
+    if task:db.execute('DELETE FROM python_task_submissions WHERE lesson=? AND task=?',(lid,task))
+    continue
+   has_solution=True
+   if task:db.execute('INSERT OR REPLACE INTO python_task_submissions VALUES(?,?,?)',(lid,task,code))
+   else:db.execute('INSERT INTO python_submissions(lesson,code) VALUES(?,?)',(lid,code))
+   add_submission_files(lid,kind,files)
+  if not has_solution:
+   raise web.HTTPBadRequest(text='Введите код или прикрепите файл хотя бы к одному заданию')
  return web.json_response({'ok':True})
 
 def template_record(topic):
@@ -924,8 +950,9 @@ async def submit_homework_file(r):
  form=await r.post()
  try:lid=int(form.get('lesson',''))
  except ValueError:raise web.HTTPBadRequest(text='Выберите домашнее задание')
- lessons=rows('SELECT topic,task_snapshot,has_homework,submitted_at FROM lessons WHERE id=? AND student=?',lid,st)
+ lessons=rows('SELECT topic,course,task_snapshot,has_homework,submitted_at FROM lessons WHERE id=? AND student=?',lid,st)
  if not lessons:raise web.HTTPNotFound()
+ if python_assignment(lessons[0]):raise web.HTTPBadRequest(text='Отправьте файлы вместе с домашкой Python')
  if lessons[0]['submitted_at']:raise web.HTTPConflict(text='Домашка уже проверена')
  task=str(form.get('task',''))
  tasks=lesson_tasks(lessons[0])
