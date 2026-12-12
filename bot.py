@@ -1,6 +1,8 @@
 import os, asyncio, sqlite3, json, hmac, hashlib, time, secrets, re
 from base64 import urlsafe_b64encode
 from contextlib import closing
+import logging
+
 import jwt
 from pathlib import Path
 from aiohttp.helpers import content_disposition_header
@@ -19,6 +21,7 @@ TELEGRAM_CLIENT_SECRET=os.getenv('TELEGRAM_CLIENT_SECRET','').strip()
 TELEGRAM_CALLBACK='/auth/telegram/callback'
 LOGIN_FLOW_COOKIE='__Host-telegram_login'
 LOGIN_FLOW_TTL=600
+TELEGRAM_LOGIN_LOG=logging.getLogger('cabinet.telegram_login')
 SESSION_TTL=7*86400
 db=sqlite3.connect(DATA/'alpha.sqlite'); db.row_factory=sqlite3.Row
 db.executescript('''CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT); CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY,student INTEGER,title TEXT,file TEXT,filename TEXT,topic TEXT); CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY,lesson INTEGER,task TEXT,answer TEXT,correct INTEGER);''')
@@ -213,8 +216,9 @@ def telegram_user_id(id_token,jwks):
  algorithms={'RS256','ES256','EdDSA','ES256K'}
  if signing_key.algorithm_name not in algorithms:raise ValueError('Unsupported Telegram signing key')
  claims=jwt.decode(id_token,signing_key.key,algorithms=[signing_key.algorithm_name],issuer=TELEGRAM_ISSUER,
-                   audience=TELEGRAM_CLIENT_ID,options={'require':['iss','aud','exp','iat','sub','id']})
+                   audience=TELEGRAM_CLIENT_ID,leeway=30,options={'require':['iss','aud','exp','iat','sub','id']})
  uid=claims['id']
+ if type(uid) is str and re.fullmatch(r'[1-9][0-9]{0,18}',uid):uid=int(uid)
  # Telegram documents "sub" as a separate subject identifier. Existing profiles use the "id" claim.
  if type(uid) is not int or not 0<uid<2**63:raise ValueError('Invalid Telegram user ID')
  return uid
@@ -231,6 +235,7 @@ async def telegram_login_callback(r):
  if not flow:return telegram_login_error('expired')
  code=r.query.get('code','')
  if r.query.get('error') or not code:return telegram_login_error('cancelled')
+ stage='token'
  try:
   async with ClientSession(timeout=ClientTimeout(total=12)) as client:
    async with client.post(TELEGRAM_ISSUER+'/token',allow_redirects=False,
@@ -239,11 +244,21 @@ async def telegram_login_callback(r):
                                 'client_id':TELEGRAM_CLIENT_ID,'code_verifier':flow['verifier']}) as result:
     result.raise_for_status()
     id_token=(await result.json())['id_token']
+   stage='keys'
    async with client.get(TELEGRAM_ISSUER+'/.well-known/jwks.json',allow_redirects=False) as result:
     result.raise_for_status()
-    uid=telegram_user_id(id_token,await result.json())
- except (ClientError, asyncio.TimeoutError, jwt.PyJWTError, KeyError, TypeError, ValueError):
-  return telegram_login_error('failed')
+    jwks=await result.json()
+   stage='signature'
+   uid=telegram_user_id(id_token,jwks)
+ except (ClientError, asyncio.TimeoutError, jwt.PyJWTError, KeyError, TypeError, ValueError) as error:
+  # Exception messages and provider responses may contain credentials or personal data.
+  http_status=getattr(error,'status',None)
+  TELEGRAM_LOGIN_LOG.warning('Telegram login failed: stage=%s error=%s http_status=%s',
+                             stage,type(error).__name__,http_status)
+  if stage=='token' and http_status==401:return telegram_login_error('token-auth')
+  if isinstance(error,(ClientError,asyncio.TimeoutError)) and not http_status:
+   return telegram_login_error('provider-unreachable')
+  return telegram_login_error({'token':'token-exchange','keys':'provider-keys','signature':'failed'}[stage])
  if uid not in ADMINS and not rows('SELECT 1 FROM users WHERE id=?',uid):
   return telegram_login_error('unlinked')
  response=browser_session(uid)

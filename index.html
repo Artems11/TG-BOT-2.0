@@ -1581,7 +1581,11 @@ async function resend(id){try{await api('resend',{lesson:id});status.textContent
   ['disabled','Вход через Telegram ещё не настроен. Можно войти командой /web в боте.'],
   ['expired','Запрос на вход истёк. Попробуй ещё раз.'],
   ['cancelled','Вход отменён.'],
-  ['failed','Не удалось подтвердить вход через Telegram. Попробуй ещё раз.'],
+  ['token-auth','Telegram отклонил настройки входа кабинета. Код ошибки TG-TOKEN-AUTH.'],
+  ['token-exchange','Не удалось завершить обмен с Telegram. Код ошибки TG-TOKEN-EXCHANGE.'],
+  ['provider-unreachable','Сервер кабинета не смог связаться с Telegram. Код ошибки TG-CONNECTION.'],
+  ['provider-keys','Сервер кабинета не получил ключи Telegram. Код ошибки TG-KEYS.'],
+  ['failed','Сервер кабинета не смог проверить ответ Telegram. Код ошибки TG-VERIFY.'],
   ['unlinked','Этот аккаунт ещё не привязан к кабинету. Открой приглашение от преподавателя в боте.']
  ]);
  const result=new URLSearchParams(location.search).get('login');
