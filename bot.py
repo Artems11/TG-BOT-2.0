@@ -1,5 +1,5 @@
 import os, asyncio, sqlite3, json, hmac, hashlib, time, secrets, re
-from base64 import urlsafe_b64encode
+from base64 import b64encode, urlsafe_b64encode
 from contextlib import closing
 import logging
 
@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit, urlencode
 from datetime import datetime, timedelta, date, timezone
 from zoneinfo import ZoneInfo
 from homework_pdf import page_layout, render_page
-from aiohttp import BasicAuth, ClientError, ClientSession, ClientTimeout, web
+from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 from aiogram.filters import CommandStart
@@ -235,11 +235,13 @@ async def telegram_login_callback(r):
  if not flow:return telegram_login_error('expired')
  code=r.query.get('code','')
  if r.query.get('error') or not code:return telegram_login_error('cancelled')
+ credentials=f'{TELEGRAM_CLIENT_ID}:{TELEGRAM_CLIENT_SECRET}'.encode('latin1')
+ authorization='Basic '+b64encode(credentials).decode('ascii')
  stage='token'
  try:
   async with ClientSession(timeout=ClientTimeout(total=12)) as client:
    async with client.post(TELEGRAM_ISSUER+'/token',allow_redirects=False,
-                          auth=BasicAuth(TELEGRAM_CLIENT_ID,TELEGRAM_CLIENT_SECRET),
+                          headers={'Authorization':authorization},
                           data={'grant_type':'authorization_code','code':code,'redirect_uri':redirect_uri,
                                 'client_id':TELEGRAM_CLIENT_ID,'code_verifier':flow['verifier']}) as result:
     result.raise_for_status()
