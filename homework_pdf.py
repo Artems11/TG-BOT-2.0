@@ -11,6 +11,23 @@ def page_layout(path, topic, keys, python=False):
         if document.is_encrypted or not 1 <= len(document) <= 180:
             raise ValueError('Нужен PDF без пароля и не длиннее 180 страниц')
         texts = [page.get_text() for page in document]
+    if topic.startswith('Пробник · '):
+        pages = list(range(1, len(texts) + 1))
+        labelled = {}
+        for page, text in enumerate(texts, 1):
+            match = re.match(r'\s*#\s*(\d{1,2})\b', text)
+            if match:
+                key = match[1]
+                if key in labelled:
+                    break
+                labelled[key] = [page]
+        else:
+            if set(labelled) == set(keys):
+                return {'pages': pages, 'tasks': labelled}
+        if len(pages) in (len(keys), len(keys) + 1):
+            # A complete mock has 27 question slides and may have a title slide.
+            return {'pages': pages, 'tasks': {key: [page] for key, page in zip(keys, pages[-len(keys):])}}
+        return {'pages': pages, 'tasks': {}}
     marker = next((i + 1 for i, text in enumerate(texts)
                    if re.search(r'домашняя\s+работа', text[:180], re.I)), 0)
     indices = list(range(marker + 1, len(texts) + 1))

@@ -322,6 +322,7 @@ function templateView(template){
  ${mock?'<label>ZIP с пробником и файлами к заданиям<input type="file" name="archive" accept=".zip,application/zip"></label>':''}
  <label>Новый PDF с условиями<input type="file" name="pdf" accept="application/pdf"></label>
  ${template.python?'<p>Ответы проверяет преподаватель.</p>':`<p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
+ ${mock?'<p>Пробник можно сохранить как черновик. Для выдачи заполните все 27 ответов.</p>':''}
  ${mock?`<label>Вставить строку из листа «Пробники»<textarea id="mock-answer-paste" rows="3"></textarea></label>
  <button type="button" onclick="pasteMockAnswers()">Заполнить ответы</button>`:''}
  <div id="template-answers">${answers.map(([id,value])=>templateAnswerRow(id,value,mock)).join('')}</div>
@@ -330,7 +331,7 @@ function templateView(template){
 }
 function templateAnswerRow(id='',value='',fixed=false){
  return `<div class="template-answer"><label>Номер<input name="key" value="${esc(id)}" required ${fixed?'readonly':''}></label>
- <label>Правильный ответ<textarea name="answer" rows="${value.includes('\n')?4:2}" required>${esc(value)}</textarea></label>
+ <label>Правильный ответ<textarea name="answer" rows="${value.includes('\n')?4:2}" ${fixed?'':'required'}>${esc(value)}</textarea></label>
  ${fixed?'':'<button type="button" onclick="this.parentElement.remove()" aria-label="Удалить номер">×</button>'}</div>`;
 }
 function newMockTemplate(){
@@ -380,7 +381,7 @@ async function saveTemplate(event){
  const button=form.querySelector('button.primary');button.disabled=true;
  try{
   const saved=await api('templates',data);
-  if(creating)await load(false);
+  if(creating||topic.startsWith('Пробник · '))await load(false);
   if(page==='bank'&&bankTopic===topic)await selectBankTopic(saved.topic||topic);
   status.className='ok';status.textContent='Шаблон сохранён для будущих выдач';
  }catch(error){err(error);button.disabled=false}
@@ -603,12 +604,13 @@ function bankView(){
   ${bankData?`<p><button onclick="editBankTemplate()" ${bankTemplate?'hidden':''}>Редактировать шаблон</button>
    ${bankTemplate?'<button onclick="bankTemplate=null;render()">Вернуться к просмотру</button>':''}</p>
    ${bankTemplate?templateView(bankTemplate):`
-   ${bankTopic.startsWith('Пробник · ')&&state.students.some(user=>!state.admin_ids.includes(user.id))?`<form onsubmit="issueMock(event)">
+   ${bankData.mock_ready&&state.students.some(user=>!state.admin_ids.includes(user.id))?`<form onsubmit="issueMock(event)">
     <label>Ученик<select name="student" required><option value="">Выбрать ученика</option>
     ${state.students.filter(user=>!state.admin_ids.includes(user.id)).map(user=>`<option value="${user.id}">${esc(user.name)}</option>`).join('')}</select></label>
     <label>Срок сдачи, дней<input type="number" name="deadline_days" min="1" max="365" value="7" required></label>
     <button class="primary">Выдать как домашку</button>
    </form>`:''}
+   ${bankData.mock_ready===false?'<p>Черновик · для выдачи заполните все 27 ответов.</p>':''}
    ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать ${esc(bankData.filename)}</button>`:''}
    ${keys.length?`<label for="bank-task">Прототип</label><select id="bank-task" onchange="bankTask=this.value;bankResult='';bankPage=null;render()">${bankTask?'':'<option value="">Без номера</option>'}${keys.map(id=>`<option value="${esc(id)}" ${id===bankTask?'selected':''}>${esc(id)}</option>`).join('')}</select>`:''}
    ${bankData.filename?homeworkSlides(view,bankData.python?{id:bankTask,labeled:true}:task,bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
@@ -650,10 +652,10 @@ async function mountPdfSlides(){
    if(!section.isConnected)continue;
    const linked=layout.tasks[section.dataset.task];
    const pages=linked||layout.pages;
-   const labeled=section.dataset.labeled==='true';
    const inBank=Boolean(section.dataset.topic);
+   const labeled=section.dataset.labeled==='true'||(!inBank&&linked?.length===1);
    const previousPage=inBank?bankPage:section.dataset.mock==='true'?mockSlidePages.get(section.dataset.lesson):null;
-   const initial=layout.pages.includes(previousPage)?previousPage:pages[0];
+   const initial=linked&&section.dataset.mock==='true'?linked[0]:layout.pages.includes(previousPage)?previousPage:pages[0];
    if(inBank)section.homeworkTasks=layout.tasks;
    const chooser=labeled?'':`<label>Слайды домашки<select aria-label="Слайды домашки" onchange="showHomeworkPage(this.closest('section'),Number(this.value))">
    ${layout.pages.map(number=>`<option value="${number}" ${number===initial?'selected':''}>Страница ${number}${linked?.includes(number)?' · этот прототип':''}</option>`).join('')}</select></label>`;
@@ -860,6 +862,7 @@ function workView(lesson){
 
   <h2>${esc(lesson.title)}</h2>
   ${lesson.mock&&!lesson.submitted_at?`<p>Осталось <strong data-mock-end="${lesson.mock_ends_at}"></strong></p>`:`<p>${count(lesson)} из ${lesson.tasks.length} решено</p>`}
+  ${lesson.mock?`<button class="primary" onclick="downloadMock(${lesson.id})">Скачать все файлы ZIP</button>`:''}
   ${lessonPdfButtons(lesson)}
   ${nav}
   ${blank?lesson.tasks.map((item,index)=>field(lesson,item,index)).join(''):
@@ -1117,7 +1120,7 @@ function openWork(id){
 function name(id){return state.students.find(s=>s.id===id)?.name||String(id)}
 function options(id){return state.students.map(s=>`<option value="${s.id}" ${s.id===id?'selected':''}>${esc(s.name)}</option>`).join('')}
 function topics(value,empty='Без автопроверки / только PDF'){
- const list=[...state.topics,...state.python_topics,...state.mock_topics];
+ const list=[...state.topics,...state.python_topics,...state.ready_mock_topics];
  const choices=value&&!list.includes(value)?[...list,value]:list;
  return `<option value="">${esc(empty)}</option>`+
   choices.map(topic=>`<option value="${esc(topic)}" ${topic===value?'selected':''}>${esc(topicLabel(topic))}</option>`).join('');
@@ -1495,6 +1498,12 @@ function archiveView(teacher){
  <input aria-label="Поиск по архиву" placeholder="Поиск" value="${esc(archiveSearch)}" onchange="archiveSearch=this.value;render()">
  <select aria-label="Порядок" onchange="archiveSort=this.value;render()"><option value="new" ${archiveSort==='new'?'selected':''}>Сначала новые</option><option value="old" ${archiveSort==='old'?'selected':''}>Сначала старые</option><option value="az" ${archiveSort==='az'?'selected':''}>По алфавиту</option></select></article>
  ${!teacher||student?lessons.map(lesson=>summary(lesson,teacher)).join(''):''}`;
+}
+function downloadMock(id){
+ const lesson=state.lessons.find(item=>item.id===id);
+ const query=new URLSearchParams({lesson:id});
+ if(student)query.set('student',student);
+ return downloadPdfFile('/api/mock-download?'+query,(lesson.homework_filename||lesson.title).replace(/\.pdf$/i,'')+'.zip');
 }
 function openPDF(id,homework=false){
  const lesson=state.lessons.find(item=>item.id===id);

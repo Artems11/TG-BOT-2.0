@@ -2,7 +2,7 @@ import os, asyncio, sqlite3, json, hmac, hashlib, time, secrets, re
 from base64 import b64encode, urlsafe_b64encode
 from contextlib import closing
 from io import BytesIO
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from filecmp import cmp as same_file_contents
 import logging
 
@@ -115,6 +115,10 @@ db.commit()
 
 def mock_topics():
  return [item['topic'] for item in rows("SELECT topic FROM homework_templates WHERE topic LIKE ? ORDER BY topic",MOCK_PREFIX+'%')]
+
+def mock_ready(template):
+ answers=json.loads(template['tasks'])
+ return set(answers)==set(MOCK_NUMBERS) and all(item['answer'].strip() for item in answers.values())
 
 def homework_topics():
  return (*ASSIGNABLE_TOPICS,*PYTHON_TOPICS,*mock_topics())
@@ -345,6 +349,7 @@ async def bank_preview(r):
  template=template_record(topic)
  lesson={'topic':topic,'task_snapshot':template['tasks']}
  return web.json_response({'topic':topic,'filename':template['filename'],'tasks':public_tasks(lesson),
+                           'mock_ready':mock_ready(template) if topic.startswith(MOCK_PREFIX) else None,
                            'python':topic in PYTHON_TOPICS,'python_tasks':await python_prototypes(topic,homework_pdf_path(template['localfile'])) if topic in PYTHON_TOPICS else []})
 
 async def bank_check(r):
@@ -355,7 +360,7 @@ async def bank_check(r):
  task=str(body.get('task',''))
  entry=json.loads(template_record(topic)['tasks']).get(task)
  answer=body.get('answer')
- if not entry or not isinstance(answer,str) or not answer.strip() or len(answer)>4000:
+ if not entry or not entry['answer'].strip() or not isinstance(answer,str) or not answer.strip() or len(answer)>4000:
   raise web.HTTPBadRequest(text='Введите ответ')
  number=exam_number(topic,task)
  points=score_answer(number,entry['answer'],answer)
@@ -481,6 +486,8 @@ def score_answer(number,expected,submitted):
  fields=submitted.split()
  if number==26 and len(key)==2 and len(fields)<=2:
   if any(field in key for field in fields):return 1
+ if number==27 and len(key)==2 and len(fields)<=2:
+  if any(field==expected for field,expected in zip(fields,key)):return 1
  if number==27 and len(key)==4 and len(fields)<=4:
   pairs=[fields[:2],fields[2:]]
   correct=[key[:2],key[2:]]
@@ -493,6 +500,8 @@ def public_tasks(lesson):
   number=exam_number(lesson['topic'],key)
   item={'id':key,'number':number,'format':answer_format(number),'image':record.get('image'),
         'prompt':record.get('prompt'),'material':record.get('material'),'multiline':'\n' in record['answer']}
+  if number==27 and lesson['topic'].startswith(MOCK_PREFIX) and len(record['answer'].split())==2:
+   item['format']='pair'
   if number==25:item['rows']=len(record['answer'].split())//2
   if lesson['topic']==GAME_COMBINED:
    item['variant']=int(key.split('_')[1])
@@ -561,12 +570,13 @@ async def update_template(r):
   if is_mock and set(answers)!=set(MOCK_NUMBERS):raise ValueError()
   for key,answer in answers.items():
    pattern=r'(?:19|20|21)_[1-9]\d?' if topic==GAME_COMBINED else r'[1-9]\d?'
-   if not re.fullmatch(pattern,key) or not isinstance(answer,str) or not answer.strip() or len(answer)>4000:raise ValueError()
+   if not re.fullmatch(pattern,key) or not isinstance(answer,str) or (not is_mock and not answer.strip()) or len(answer)>4000:raise ValueError()
+   if is_mock and not answer.strip():continue
    number=exam_number(topic,key)
    tokens=answer.split()
    if number in (17,18,20,26,27,25) and not all(re.fullmatch(r'-?\d+',value) for value in tokens):raise ValueError()
    if number in (17,18,20,26) and len(tokens)!=2:raise ValueError()
-   if number==27 and len(tokens)!=4:raise ValueError()
+   if number==27 and len(tokens) not in ((2,4) if is_mock else (4,)):raise ValueError()
    if number==25 and (not tokens or len(tokens)%2):raise ValueError()
   if topic==GAME_COMBINED:
    groups={}
@@ -774,7 +784,7 @@ async def state(r):
    slot['start']=local_time(slot['start'],zone).isoformat(timespec='minutes')
    if slot['rescheduled_from']:slot['rescheduled_from']=local_time(slot['rescheduled_from'],zone).isoformat(timespec='minutes')
  offset=int(datetime.now(zone).utcoffset().total_seconds()//60)-180
- return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'mock_topics':mock_topics() if u in ADMINS else [],'server_time':int(time.time()),'python_topics':list(PYTHON_TOPICS),'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
+ return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'mock_topics':mock_topics() if u in ADMINS else [],'ready_mock_topics':[topic for topic in mock_topics() if mock_ready(template_record(topic))] if u in ADMINS else [],'server_time':int(time.time()),'python_topics':list(PYTHON_TOPICS),'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -796,6 +806,8 @@ async def upload_inner(r):
  if any(value and value not in BANK and value not in PYTHON_TOPICS and value not in mock_topics() for value in (topic,lesson_topic)):
   raise web.HTTPBadRequest(text='Выберите тему из списка')
  homework=template_record(topic)
+ if topic.startswith(MOCK_PREFIX) and not mock_ready(homework):
+  raise web.HTTPBadRequest(text='Перед выдачей заполните все 27 ответов в банке ДЗ')
  content=f.file.read() if getattr(f,'file',None) else b''
  attachments=read_homework_files(form) if has_homework else []
  if content and (not content.startswith(b'%PDF-') or len(content)>19*1024*1024):raise web.HTTPBadRequest(text='PDF до 19 МБ')
@@ -1202,6 +1214,43 @@ async def homework_material(r):
   'X-Content-Type-Options':'nosniff',
  })
 
+def build_mock_download(path, filename, materials):
+ archive=BytesIO()
+ with ZipFile(archive,'w',compression=ZIP_DEFLATED) as output:
+  used=set()
+  for name,content in [(filename,path.read_bytes()),*materials]:
+   safe=Path(name.replace(chr(92),'/')).name.strip()
+   if safe in ('','.','..'):safe='Файл'
+   stem,suffix=Path(safe).stem,Path(safe).suffix
+   candidate=safe
+   index=2
+   while candidate.casefold() in used:
+    candidate=f'{stem} ({index}){suffix}'
+    index+=1
+   used.add(candidate.casefold())
+   output.writestr(candidate,content)
+ return archive.getvalue()
+
+async def download_mock(r):
+ uid=auth(r)
+ try:lid=int(r.query['lesson'])
+ except (KeyError,ValueError):raise web.HTTPBadRequest()
+ matches=rows('SELECT * FROM lessons WHERE id=? AND student=?',lid,student(r,uid))
+ if not matches or not matches[0]['topic'].startswith(MOCK_PREFIX):raise web.HTTPNotFound()
+ lesson=matches[0]
+ if uid not in ADMINS and not lesson['mock_ends_at']:
+  raise web.HTTPForbidden(text='Сначала начните пробник')
+ localfile,filename=homework_source(lesson)
+ path=homework_pdf_path(localfile)
+ if not path or not path.is_file():raise web.HTTPNotFound()
+ materials=[(item['filename'],item['content']) for item in rows(
+  "SELECT filename,content FROM homework_attachments WHERE lesson=? AND kind='assignment' ORDER BY id",lid)]
+ content=await asyncio.to_thread(build_mock_download,path,filename,materials)
+ return web.Response(body=content,content_type='application/zip',headers={
+  'Content-Disposition':content_disposition_header('attachment',filename=Path(filename).stem+'.zip'),
+  'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+ })
+
 async def download_homework_file(r):
  uid=auth(r);st=student(r,uid)
  try:lid=int(r.query.get('lesson',''))
@@ -1276,7 +1325,7 @@ async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Con
 def create_app():
  close_preexisting_homework()
  app=web.Application(client_max_size=46*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/api/mock-download',download_mock),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def wait_for_bot_api(bot):
