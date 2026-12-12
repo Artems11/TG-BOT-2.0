@@ -312,20 +312,51 @@ async function editBankTemplate(){
  }catch(error){err(error)}
 }
 function templateView(template){
- return `<section><h3>Редактирование шаблона</h3>
+ const mock=template.newMock||bankTopic.startsWith('Пробник · ');
+ const answers=Object.entries(template.answers);
+ return `<section><h3>${template.newMock?'Новый пробник':'Редактирование шаблона'}</h3>
  <p>Новые выдачи получат этот PDF и эти ответы. Открытые ранее домашки сохранят свою версию.</p>
  ${template.filename?`<button onclick="downloadBankPdf()">Открыть ${esc(template.filename)}</button>`:'<p>Используются встроенные условия, если они есть в банке.</p>'}
  <form id="template-form" onsubmit="saveTemplate(event)">
+ ${template.newMock?'<label>Название<input name="mock_title" maxlength="120" required></label>':''}
+ ${mock?'<label>ZIP с пробником и файлами к заданиям<input type="file" name="archive" accept=".zip,application/zip"></label>':''}
  <label>Новый PDF с условиями<input type="file" name="pdf" accept="application/pdf"></label>
  ${template.python?'<p>Ответы проверяет преподаватель.</p>':`<p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
- <div id="template-answers">${Object.entries(template.answers).map(([id,value])=>templateAnswerRow(id,value)).join('')}</div>
- <button type="button" onclick="addTemplateRow()">+ Номер</button>`}
+ ${mock?`<label>Вставить строку из листа «Пробники»<textarea id="mock-answer-paste" rows="3"></textarea></label>
+ <button type="button" onclick="pasteMockAnswers()">Заполнить ответы</button>`:''}
+ <div id="template-answers">${answers.map(([id,value])=>templateAnswerRow(id,value,mock)).join('')}</div>
+ ${mock?'':'<button type="button" onclick="addTemplateRow()">+ Номер</button>'}`}
  <button class="primary">Сохранить шаблон</button></form></section>`;
 }
-function templateAnswerRow(id='',value=''){
- return `<div class="template-answer"><label>Номер<input name="key" value="${esc(id)}" required></label>
+function templateAnswerRow(id='',value='',fixed=false){
+ return `<div class="template-answer"><label>Номер<input name="key" value="${esc(id)}" required ${fixed?'readonly':''}></label>
  <label>Правильный ответ<textarea name="answer" rows="${value.includes('\n')?4:2}" required>${esc(value)}</textarea></label>
- <button type="button" onclick="this.parentElement.remove()" aria-label="Удалить номер">×</button></div>`;
+ ${fixed?'':'<button type="button" onclick="this.parentElement.remove()" aria-label="Удалить номер">×</button>'}</div>`;
+}
+function newMockTemplate(){
+ bankTemplate={newMock:true,answers:Object.fromEntries(Array.from({length:27},(_,i)=>[String(i+1),'']))};
+ render();
+}
+function pasteMockAnswers(){
+ const raw=document.querySelector('#mock-answer-paste').value.replace(/\r\n/g,'\n');
+ // A copied row preserves tabs for empty cells and quotes cells with embedded line breaks.
+ const separator=raw.includes('\t')?'\t':'\n';
+ const cells=[];
+ let value='',quoted=false;
+ for(let i=0;i<raw.length;i++){
+  const char=raw[i];
+  if(char==='"'&&(quoted||!value)){
+   if(quoted&&raw[i+1]==='"'){value+='"';i++}
+   else quoted=!quoted;
+  }else if(!quoted&&char===separator){cells.push(value.trim());value=''}
+  else value+=char;
+ }
+ cells.push(value.trim());
+ if(cells.length===28&&separator==='\n'&&!cells.at(-1))cells.pop();
+ if(cells.length===28&&separator==='\t')cells.shift();
+ if(quoted||cells.length!==27){err(Error('Скопируйте 27 ячеек с ответами по порядку'));return}
+ status.textContent='';
+ document.querySelectorAll('#template-answers [name=answer]').forEach((input,i)=>{input.value=cells[i]});
 }
 function addTemplateRow(){
  const list=document.querySelector('#template-answers');
@@ -342,12 +373,15 @@ async function saveTemplate(event){
   Object.defineProperty(answers,id,{value:values[index],enumerable:true});
  }
  const topic=bankTopic;
- data.set('topic',topic);data.set('answers',JSON.stringify(answers));
+ const creating=bankTemplate?.newMock;
+ data.set('topic',creating?data.get('mock_title'):topic);data.set('answers',JSON.stringify(answers));
+ if(creating)data.set('new_mock','1');
  data.delete('key');data.delete('answer');
  const button=form.querySelector('button.primary');button.disabled=true;
  try{
-  await api('templates',data);
-  if(page==='bank'&&bankTopic===topic)await selectBankTopic(topic);
+  const saved=await api('templates',data);
+  if(creating)await load(false);
+  if(page==='bank'&&bankTopic===topic)await selectBankTopic(saved.topic||topic);
   status.className='ok';status.textContent='Шаблон сохранён для будущих выдач';
  }catch(error){err(error);button.disabled=false}
 }
@@ -550,16 +584,31 @@ async function selectBankTopic(topic){
   bankData=data;bankTask=data.tasks[0]?.id||data.python_tasks?.[0]||'';render();
  }catch(error){err(error)}
 }
+async function issueMock(event){
+ event.preventDefault();
+ const form=event.currentTarget,button=form.querySelector('button'),data=new FormData(form);
+ data.set('topic',bankTopic);data.set('title',bankTopic.slice('Пробник · '.length));
+ await savePupilChange('upload',data,button,()=>{
+  status.className='ok';status.textContent='Пробник выдан ученику';
+ });
+}
 function bankView(){
  const task=bankData?.tasks.find(item=>item.id===bankTask);
  const keys=bankData?.python?bankData.python_tasks:bankData?.tasks.map(item=>item.id);
  const view={id:0,topic:bankTopic,has_homework:true,tasks:bankData?.tasks||[],title:bankTopic};
  return `<article><h2>Банк домашек</h2>
+  <button onclick="newMockTemplate()">Добавить пробник</button>
   <label for="bank-topic">Тема</label><select id="bank-topic" onchange="selectBankTopic(this.value)">
   ${courseTopicOptions(bankTopic)}</select>
   ${bankData?`<p><button onclick="editBankTemplate()" ${bankTemplate?'hidden':''}>Редактировать шаблон</button>
    ${bankTemplate?'<button onclick="bankTemplate=null;render()">Вернуться к просмотру</button>':''}</p>
    ${bankTemplate?templateView(bankTemplate):`
+   ${bankTopic.startsWith('Пробник · ')&&state.students.some(user=>!state.admin_ids.includes(user.id))?`<form onsubmit="issueMock(event)">
+    <label>Ученик<select name="student" required><option value="">Выбрать ученика</option>
+    ${state.students.filter(user=>!state.admin_ids.includes(user.id)).map(user=>`<option value="${user.id}">${esc(user.name)}</option>`).join('')}</select></label>
+    <label>Срок сдачи, дней<input type="number" name="deadline_days" min="1" max="365" value="7" required></label>
+    <button class="primary">Выдать как домашку</button>
+   </form>`:''}
    ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать ${esc(bankData.filename)}</button>`:''}
    ${keys.length?`<label for="bank-task">Прототип</label><select id="bank-task" onchange="bankTask=this.value;bankResult='';bankPage=null;render()">${bankTask?'':'<option value="">Без номера</option>'}${keys.map(id=>`<option value="${esc(id)}" ${id===bankTask?'selected':''}>${esc(id)}</option>`).join('')}</select>`:''}
    ${bankData.filename?homeworkSlides(view,bankData.python?{id:bankTask,labeled:true}:task,bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
@@ -582,11 +631,12 @@ async function testBankAnswer(event){
  }catch(error){err(error)}finally{button.disabled=false}
 }
 function courseTopicOptions(value){
- return [...state.topics,...state.python_topics].map(topic=>
+ return [...state.topics,...state.python_topics,...state.mock_topics].map(topic=>
   `<option value="${esc(topic)}" ${topic===value?'selected':''}>${esc(topicLabel(topic))}</option>`).join('');
 }
+const mockSlidePages=new Map();
 function homeworkSlides(lesson,task,topic){
- return `<section class="pdf-slides" data-pdf-slides data-lesson="${lesson.id}" data-task="${esc(task?.id||'')}" data-labeled="${!!task?.labeled}" data-topic="${esc(topic||'')}">
+ return `<section class="pdf-slides" data-pdf-slides data-lesson="${lesson.id}" data-task="${esc(task?.id||'')}" data-mock="${!!lesson.mock}" data-labeled="${!!task?.labeled}" data-topic="${esc(topic||'')}">
   <p role="status">Загружаем условие…</p></section>`;
 }
 function pdfQuery(section){
@@ -602,7 +652,8 @@ async function mountPdfSlides(){
    const pages=linked||layout.pages;
    const labeled=section.dataset.labeled==='true';
    const inBank=Boolean(section.dataset.topic);
-   const initial=inBank&&layout.pages.includes(bankPage)?bankPage:pages[0];
+   const previousPage=inBank?bankPage:section.dataset.mock==='true'?mockSlidePages.get(section.dataset.lesson):null;
+   const initial=layout.pages.includes(previousPage)?previousPage:pages[0];
    if(inBank)section.homeworkTasks=layout.tasks;
    const chooser=labeled?'':`<label>Слайды домашки<select aria-label="Слайды домашки" onchange="showHomeworkPage(this.closest('section'),Number(this.value))">
    ${layout.pages.map(number=>`<option value="${number}" ${number===initial?'selected':''}>Страница ${number}${linked?.includes(number)?' · этот прототип':''}</option>`).join('')}</select></label>`;
@@ -627,6 +678,7 @@ async function showHomeworkPage(section,number,syncPrototype=true){
  const output=section.querySelector('[role=status]');
  const select=section.querySelector('select');
  if(select)select.value=number;
+ if(section.dataset.mock==='true')mockSlidePages.set(section.dataset.lesson,number);
  section.dataset.page=number;
  output.textContent='Загружаем страницу…';
  try{
@@ -752,7 +804,7 @@ async function submitPython(id,button){
 function mastery(){
  const solvedByTopic=new Map();
  for(const lesson of state.lessons){
-  if(lesson.course==='python'||!lesson.topic)continue;
+  if(lesson.course==='python'||lesson.mock||!lesson.topic)continue;
   const topic=groupedTopic(lesson.topic);
   if(!solvedByTopic.has(topic))solvedByTopic.set(topic,new Set());
   for(const task of lesson.tasks)if(solved(lesson,task)){
@@ -766,7 +818,28 @@ function mastery(){
 }
 const topicLabel=topic=>state.python_titles?.[topic]||topic;
 let blankFocus=0;
+let mockClockOffset=0,mockClockTimer;
+const mockRemaining=end=>Math.max(0,Math.ceil(end-(Date.now()/1000+mockClockOffset)));
+function refreshMockClock(){
+ const indicator=document.querySelector('[data-mock-end]');
+ if(!indicator)return;
+ const left=mockRemaining(Number(indicator.dataset.mockEnd));
+ indicator.textContent=[Math.floor(left/3600),Math.floor(left/60)%60,left%60].map(n=>String(n).padStart(2,'0')).join(':');
+ if(!left){
+  clearInterval(mockClockTimer);
+  document.querySelectorAll('.work-sidebar input, .work-sidebar textarea, [data-submit-answers]').forEach(field=>{field.disabled=true});
+  setTimeout(()=>load().catch(err),1100);
+ }
+}
+async function startMock(id,button){
+ if(!confirm('Начать пробник? Таймер на 3 часа 55 минут продолжит идти, даже если закрыть вкладку.'))return;
+ button.disabled=true;
+ try{await api('start-mock',{lesson:id});await load()}catch(error){err(error);button.disabled=false}
+}
 function workView(lesson){
+ if(lesson.mock&&!lesson.mock_ends_at&&!lesson.submitted_at)return `<article><h2>${esc(lesson.title)}</h2>
+  <p>27 заданий · 3 часа 55 минут. Когда время истечёт, кабинет проверит сохранённые ответы.</p>
+  <button class="primary" onclick="startMock(${lesson.id},this)">Начать пробник</button></article>`;
  const blank=idx<0;
  const task=lesson.tasks[idx]||lesson.tasks[0];
  const variant=task?.variant;
@@ -785,7 +858,8 @@ function workView(lesson){
   </div>
   <section class="work-sidebar">
 
-  <h2>${esc(lesson.title)}</h2><p>${count(lesson)} из ${lesson.tasks.length} решено</p>
+  <h2>${esc(lesson.title)}</h2>
+  ${lesson.mock&&!lesson.submitted_at?`<p>Осталось <strong data-mock-end="${lesson.mock_ends_at}"></strong></p>`:`<p>${count(lesson)} из ${lesson.tasks.length} решено</p>`}
   ${lessonPdfButtons(lesson)}
   ${nav}
   ${blank?lesson.tasks.map((item,index)=>field(lesson,item,index)).join(''):
@@ -873,7 +947,9 @@ async function submitAllAnswers(id,button){
  const lesson=state.lessons.find(item=>item.id===id);
  if(lesson.submitted_at)return;
  const missing=pendingAnswers(lesson);
- if(missing.length&&!confirm('Без ответа: '+missing.length+'. Эти номера попадут в работу над ошибками. Отправить?'))return;
+ if(lesson.mock){
+  if(!confirm((missing.length?'Без ответа: '+missing.length+'. ':'')+'Завершить пробник и проверить ответы?'))return;
+ }else if(missing.length&&!confirm('Без ответа: '+missing.length+'. Эти номера попадут в работу над ошибками. Отправить?'))return;
  submittingAnswers=true;button.disabled=true;
  const answers=Object.fromEntries(lesson.tasks.filter(task=>!solved(lesson,task)).map(task=>[task.id,lesson.drafts[task.id]??'']));
  const editable=[...document.querySelectorAll('.work-sidebar input:not([disabled]),.work-sidebar textarea:not([disabled])')];
@@ -1003,7 +1079,11 @@ async function startErrorReview(id,button){
   openWork(result.lesson);
  }catch(error){err(error)}finally{button.disabled=false}
 }
+function mockResult(lesson){
+ return lesson.mock_result?`<p><strong>${lesson.mock_result.score}/100 тестовых</strong> · ${lesson.mock_result.primary}/29 первичных</p>`:'';
+}
 function checkOutcome(lesson){
+ if(lesson.mock)return `<section class="work-submit">${mockResult(lesson)}<p>Зачтено полностью: ${count(lesson)} из 27</p></section>`;
  const right=count(lesson);
  const wrong=lesson.tasks.length-right;
  if(!wrong)return '<section class="work-submit"><p class="ok">Проверено · все ответы верны</p></section>';
@@ -1016,6 +1096,7 @@ async function api(path,body,params){const query=new URLSearchParams(params);if(
 async function load(draw=true){
  const previous=state?.timezone_offset;
  state=await api('state');
+ mockClockOffset=state.server_time-Date.now()/1000;
  if(!state.admin){mode='student';if(page==='calendar')page='home'}
  if(previous!==state.timezone_offset){
   journalMonth=localDate().slice(0,7);academicYear=yearOf(localDate());
@@ -1036,7 +1117,7 @@ function openWork(id){
 function name(id){return state.students.find(s=>s.id===id)?.name||String(id)}
 function options(id){return state.students.map(s=>`<option value="${s.id}" ${s.id===id?'selected':''}>${esc(s.name)}</option>`).join('')}
 function topics(value,empty='Без автопроверки / только PDF'){
- const list=[...state.topics,...state.python_topics];
+ const list=[...state.topics,...state.python_topics,...state.mock_topics];
  const choices=value&&!list.includes(value)?[...list,value]:list;
  return `<option value="">${esc(empty)}</option>`+
   choices.map(topic=>`<option value="${esc(topic)}" ${topic===value?'selected':''}>${esc(topicLabel(topic))}</option>`).join('');
@@ -1055,13 +1136,14 @@ else if(page==='home')html=studentSchedule();else if(page==='materials')html=arc
 if(mode==='teacher'&&page==='history')html=archiveView(true);
 if(mode==='teacher'&&page==='pupil-progress')html=progressView(true);
 if(mode==='teacher'&&page==='bank')html=bankView();
-document.body.classList.toggle('journal-page',mode==='teacher'&&page==='calendar');for(const link of app.querySelectorAll('.pdf-page-link[href]'))URL.revokeObjectURL(link.href);app.innerHTML=(html||'<p>Пока нет занятий.</p>');restoreJournal();restorePupilCard();fitWorkImages();mountPdfSlides();let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{const data=lessonFormData(f);data.set('has_homework',f.elements.has_homework.checked?'1':'0');await api('upload',data);clearJournalEditor();status.textContent='Занятие сохранено';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();let button=sf.querySelector('button');button.disabled=true;try{await api('schedule',Object.fromEntries(lessonFormData(sf)));clearJournalEditor();await load()}catch(e){err(e);button.disabled=false}}}
+document.body.classList.toggle('journal-page',mode==='teacher'&&page==='calendar');for(const link of app.querySelectorAll('.pdf-page-link[href]'))URL.revokeObjectURL(link.href);app.innerHTML=(html||'<p>Пока нет занятий.</p>');restoreJournal();restorePupilCard();fitWorkImages();mountPdfSlides();clearInterval(mockClockTimer);if(document.querySelector('[data-mock-end]')){mockClockTimer=setInterval(refreshMockClock,1000);refreshMockClock()}let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{const data=lessonFormData(f);data.set('has_homework',f.elements.has_homework.checked?'1':'0');await api('upload',data);clearJournalEditor();status.textContent='Занятие сохранено';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();let button=sf.querySelector('button');button.disabled=true;try{await api('schedule',Object.fromEntries(lessonFormData(sf)));clearJournalEditor();await load()}catch(e){err(e);button.disabled=false}}}
 function summary(lesson,teacher){
  const totals=attemptTotals(lesson);
  return `<article><h3>${esc(lesson.title)}</h3>
+ ${mockResult(lesson)}
  ${lesson.tasks.length?`<progress max="${lesson.tasks.length}" value="${count(lesson)}"></progress><p>Решено: ${count(lesson)}/${lesson.tasks.length}${teacher?'':' · '+(totals.right+totals.wrong)+' попыток'}</p>`:''}
  ${teacher?teacherAttempts(lesson):lesson.tasks.length?`<button onclick="openWork(${lesson.id})">${lesson.submitted_at?'Результаты':'Решать'}</button>`:''}
- ${lessonPdfButtons(lesson)}${homeworkFiles(lesson,teacher)}
+ ${!lesson.mock||lesson.mock_ends_at||lesson.submitted_at||teacher?lessonPdfButtons(lesson)+homeworkFiles(lesson,teacher):''}
  ${!teacher&&lesson.pdf_conditions&&!lesson.tasks.length&&['detail','homework-detail'].includes(page)&&!lesson.python_tasks?.length?homeworkSlides(lesson):''}
  ${lesson.course==='python'&&lesson.has_homework?pythonHomework(lesson,teacher):!teacher&&lesson.has_homework&&!lesson.tasks.length?taskSubmission(lesson):''}</article>`;
 }
