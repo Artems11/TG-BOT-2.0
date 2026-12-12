@@ -1,3 +1,4 @@
 aiogram>=3.13,<4
 aiohttp>=3.9,<4
 PyMuPDF>=1.26,<2
+PyJWT[crypto]>=2.10,<3

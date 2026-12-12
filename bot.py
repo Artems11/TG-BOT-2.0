@@ -1,22 +1,32 @@
 import os, asyncio, sqlite3, json, hmac, hashlib, time, secrets, re
+from base64 import urlsafe_b64encode
 from contextlib import closing
+import jwt
 from pathlib import Path
 from aiohttp.helpers import content_disposition_header
 from urllib.parse import parse_qsl, urlsplit, urlunsplit, urlencode
 from datetime import datetime, timedelta, date, timezone
 from zoneinfo import ZoneInfo
 from homework_pdf import page_layout, render_page
-from aiohttp import web
+from aiohttp import BasicAuth, ClientError, ClientSession, ClientTimeout, web
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 from aiogram.filters import CommandStart
 TOKEN=os.environ.get('BOT_TOKEN',''); URL=os.environ.get('WEBAPP_URL','').rstrip('/'); ADMINS={int(x) for x in os.environ.get('ADMIN_IDS','').replace(',', ' ').split()}; ROOT=Path(__file__).parent; DATA=Path(os.environ.get('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
+TELEGRAM_ISSUER='https://oauth.telegram.org'
+TELEGRAM_CLIENT_ID=os.getenv('TELEGRAM_CLIENT_ID','').strip()
+TELEGRAM_CLIENT_SECRET=os.getenv('TELEGRAM_CLIENT_SECRET','').strip()
+TELEGRAM_CALLBACK='/auth/telegram/callback'
+LOGIN_FLOW_COOKIE='__Host-telegram_login'
+LOGIN_FLOW_TTL=600
+SESSION_TTL=7*86400
 db=sqlite3.connect(DATA/'alpha.sqlite'); db.row_factory=sqlite3.Row
 db.executescript('''CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT); CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY,student INTEGER,title TEXT,file TEXT,filename TEXT,topic TEXT); CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY,lesson INTEGER,task TEXT,answer TEXT,correct INTEGER);''')
 db.executescript("""CREATE TABLE IF NOT EXISTS schedule(id INTEGER PRIMARY KEY,student INTEGER,title TEXT,topic TEXT,start TEXT,duration INTEGER, status TEXT DEFAULT 'planned',lesson INTEGER); CREATE TABLE IF NOT EXISTS drafts(lesson INTEGER,task TEXT,answer TEXT,PRIMARY KEY(lesson,task));""")
 for table, col, typ in [('schedule','rate','INTEGER DEFAULT 0'),('schedule','series','TEXT'),('schedule','course',"TEXT DEFAULT 'ege'"),('lessons','course',"TEXT DEFAULT 'ege'")]:
  if col not in [r[1] for r in db.execute(f'PRAGMA table_info({table})')]: db.execute(f'ALTER TABLE {table} ADD COLUMN {col} {typ}')
 db.executescript("""CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY,student INTEGER,amount INTEGER,day TEXT,note TEXT); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER,expires INTEGER); CREATE TABLE IF NOT EXISTS login_codes(token TEXT PRIMARY KEY,uid INTEGER,expires INTEGER); CREATE TABLE IF NOT EXISTS plans(student INTEGER,course TEXT,topic TEXT,done INTEGER,PRIMARY KEY(student,course,topic));""")
+db.execute('CREATE TABLE IF NOT EXISTS telegram_login_flows(state TEXT PRIMARY KEY,verifier TEXT NOT NULL,expires INTEGER NOT NULL)')
 for table,col,typ in [("users","test","INTEGER DEFAULT 0"),("lessons","deadline","TEXT"),("lessons","localfile","TEXT"),("schedule","note","TEXT") ]:
  if col not in [r[1] for r in db.execute(f'PRAGMA table_info({table})')]: db.execute(f'ALTER TABLE {table} ADD COLUMN {col} {typ}')
 db.executescript("CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,student INTEGER); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);")
@@ -159,8 +169,86 @@ async def browser_login(m:Message):
 async def login(r):
  key=hashlib.sha256(r.query.get('code','').encode()).hexdigest();hit=rows('SELECT uid FROM login_codes WHERE token=? AND expires>?',key,int(time.time()))
  if not hit:raise web.HTTPUnauthorized(text='Запроси новую ссылку командой /web')
- write('DELETE FROM login_codes WHERE token=?',key);token=secrets.token_urlsafe(32);write('INSERT INTO sessions VALUES (?,?,?)',hashlib.sha256(token.encode()).hexdigest(),hit[0]['uid'],int(time.time())+86400*7)
- response=web.HTTPFound('/?v='+BUILD);response.set_cookie('session',token,httponly=True,secure=True,samesite='Strict',max_age=86400*7);response.headers['Referrer-Policy']='no-referrer';response.headers['Cache-Control']='no-store';return response
+ write('DELETE FROM login_codes WHERE token=?',key)
+ return browser_session(hit[0]['uid'],samesite='Strict')
+
+def browser_session(uid, *, samesite='Lax'):
+ token=secrets.token_urlsafe(32)
+ expires=int(time.time())+SESSION_TTL
+ write('INSERT INTO sessions VALUES (?,?,?)',hashlib.sha256(token.encode()).hexdigest(),uid,expires)
+ response=web.HTTPFound('/?v='+BUILD,headers={'Referrer-Policy':'no-referrer','Cache-Control':'no-store'})
+ response.set_cookie('session',token,httponly=True,secure=True,samesite=samesite,max_age=SESSION_TTL)
+ return response
+
+def telegram_redirect_uri():
+ site=urlsplit(URL)
+ if not TELEGRAM_CLIENT_ID.isascii() or not TELEGRAM_CLIENT_ID.isdigit() or not TELEGRAM_CLIENT_SECRET:
+  return None
+ if site.scheme!='https' or not site.hostname or site.username is not None:
+  return None
+ return urlunsplit((site.scheme,site.netloc,TELEGRAM_CALLBACK,'',''))
+
+async def telegram_login_start(r):
+ redirect_uri=telegram_redirect_uri()
+ if not redirect_uri:return telegram_login_error('disabled')
+ state=secrets.token_urlsafe(32)
+ verifier=secrets.token_urlsafe(48)
+ challenge=urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+ now=int(time.time())
+ with db:
+  db.execute('DELETE FROM telegram_login_flows WHERE expires<=?',(now,))
+  db.execute('INSERT INTO telegram_login_flows VALUES (?,?,?)',(state,verifier,now+LOGIN_FLOW_TTL))
+ query=urlencode({'client_id':TELEGRAM_CLIENT_ID,'redirect_uri':redirect_uri,'response_type':'code',
+                  'scope':'openid profile','state':state,'code_challenge':challenge,'code_challenge_method':'S256'})
+ response=web.HTTPFound(TELEGRAM_ISSUER+'/auth?'+query,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+ response.set_cookie(LOGIN_FLOW_COOKIE,state,secure=True,httponly=True,samesite='Lax',path='/',max_age=LOGIN_FLOW_TTL)
+ return response
+
+def telegram_login_error(error):
+ return web.HTTPFound('/?login='+error,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+
+def telegram_user_id(id_token,jwks):
+ header=jwt.get_unverified_header(id_token)
+ signing_key=jwt.PyJWKSet.from_dict(jwks)[header['kid']]
+ algorithms={'RS256','ES256','EdDSA','ES256K'}
+ if signing_key.algorithm_name not in algorithms:raise ValueError('Unsupported Telegram signing key')
+ claims=jwt.decode(id_token,signing_key.key,algorithms=[signing_key.algorithm_name],issuer=TELEGRAM_ISSUER,
+                   audience=TELEGRAM_CLIENT_ID,options={'require':['iss','aud','exp','iat','sub','id']})
+ uid=claims['id']
+ # Telegram documents "sub" as a separate subject identifier. Existing profiles use the "id" claim.
+ if type(uid) is not int or not 0<uid<2**63:raise ValueError('Invalid Telegram user ID')
+ return uid
+
+async def telegram_login_callback(r):
+ redirect_uri=telegram_redirect_uri()
+ if not redirect_uri:return telegram_login_error('disabled')
+ state=r.query.get('state','')
+ if not re.fullmatch(r'[A-Za-z0-9_-]{43}',state) or state!=r.cookies.get(LOGIN_FLOW_COOKIE):
+  return telegram_login_error('expired')
+ with db:
+  flow=db.execute('SELECT verifier FROM telegram_login_flows WHERE state=? AND expires>?',(state,int(time.time()))).fetchone()
+  db.execute('DELETE FROM telegram_login_flows WHERE state=?',(state,))
+ if not flow:return telegram_login_error('expired')
+ code=r.query.get('code','')
+ if r.query.get('error') or not code:return telegram_login_error('cancelled')
+ try:
+  async with ClientSession(timeout=ClientTimeout(total=12)) as client:
+   async with client.post(TELEGRAM_ISSUER+'/token',allow_redirects=False,
+                          auth=BasicAuth(TELEGRAM_CLIENT_ID,TELEGRAM_CLIENT_SECRET),
+                          data={'grant_type':'authorization_code','code':code,'redirect_uri':redirect_uri,
+                                'client_id':TELEGRAM_CLIENT_ID,'code_verifier':flow['verifier']}) as result:
+    result.raise_for_status()
+    id_token=(await result.json())['id_token']
+   async with client.get(TELEGRAM_ISSUER+'/.well-known/jwks.json',allow_redirects=False) as result:
+    result.raise_for_status()
+    uid=telegram_user_id(id_token,await result.json())
+ except (ClientError, asyncio.TimeoutError, jwt.PyJWTError, KeyError, TypeError, ValueError):
+  return telegram_login_error('failed')
+ if uid not in ADMINS and not rows('SELECT 1 FROM users WHERE id=?',uid):
+  return telegram_login_error('unlinked')
+ response=browser_session(uid)
+ response.set_cookie(LOGIN_FLOW_COOKIE,'',httponly=True,secure=True,samesite='Lax',path='/',max_age=0)
+ return response
 
 async def logout(r):
  write('DELETE FROM sessions WHERE token=?',hashlib.sha256(r.cookies.get('session','').encode()).hexdigest());response=web.json_response({'ok':True});response.del_cookie('session');return response
@@ -1046,7 +1134,7 @@ async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Con
 def create_app():
  close_preexisting_homework()
  app=web.Application(client_max_size=46*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def main():

@@ -221,6 +221,7 @@ progress,input[type=range]{accent-color:var(--accent)}
 .python-work>div,.python-input{min-width:0}
 .python-work .pdf-slides{margin-top:0}
 @media(max-width:850px){.python-work{grid-template-columns:minmax(0,1fr)}}
+.telegram-signin{display:inline-block;padding:12px 16px;border-radius:8px;background:#1655a6;color:#fff;text-decoration:none;font-weight:600}
 </style><main><header class="app-header"><h1 id="title">Кабинет</h1><div id="header-controls"></div></header><div id="status"></div><div id="app"></div></main><nav id="nav"></nav><script>
 const pendingSlot=slot=>slot?.status==='planned'||slot?.status==='rescheduled';
 function assignmentForm(slot){
@@ -996,7 +997,7 @@ function checkOutcome(lesson){
  !lesson.correction_of?`<button class="primary" onclick="startErrorReview(${lesson.id},this)">Начать работу над ошибками</button>`:''}</section>`;
 }
 const tg=window.Telegram?.WebApp||{};tg.ready?.();tg.expand?.();let state,student,mode='teacher',page='calendar',active=null,idx=0;const app=document.querySelector('#app'),status=document.querySelector('#status');const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(path,body,params){const query=new URLSearchParams(params);if(student&&!query.has('student'))query.set('student',student);if(mode==='student'&&student)query.set('preview','1');let r=await fetch('/api/'+path+(query.size?'?'+query:''),{method:body?'POST':'GET',headers:{'X-Telegram-Init-Data':tg.initData||'',...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});if(!r.ok)throw Error(await r.text());return r.json()}
+async function api(path,body,params){const query=new URLSearchParams(params);if(student&&!query.has('student'))query.set('student',student);if(mode==='student'&&student)query.set('preview','1');let r=await fetch('/api/'+path+(query.size?'?'+query:''),{method:body?'POST':'GET',headers:{'X-Telegram-Init-Data':tg.initData||'',...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});if(!r.ok){const error=Error(await r.text());error.status=r.status;throw error}return r.json()}
 async function load(draw=true){
  const previous=state?.timezone_offset;
  state=await api('state');
@@ -1574,5 +1575,22 @@ function field(lesson,task,index){
     <div class="correct-answer"><strong>Правильный ответ</strong>${esc(expected)}</div>`:''}
   ${taskSubmission(lesson,task)}</section>`;
 }
-async function resend(id){try{await api('resend',{lesson:id});status.textContent='PDF отправлен в чат'}catch(e){err(e)}}load().catch(e=>{err(e);if(!tg.initData)app.innerHTML='<article><h2>Вход на сайт</h2><p>Отправь тестовому боту команду /web и открой одноразовую ссылку в браузере.</p></article>'});
+async function resend(id){try{await api('resend',{lesson:id});status.textContent='PDF отправлен в чат'}catch(e){err(e)}}load().catch(error=>{
+ if(tg.initData||error.status!==401){err(error);return}
+ const messages=new Map([
+  ['disabled','Вход через Telegram ещё не настроен. Можно войти командой /web в боте.'],
+  ['expired','Запрос на вход истёк. Попробуй ещё раз.'],
+  ['cancelled','Вход отменён.'],
+  ['failed','Не удалось подтвердить вход через Telegram. Попробуй ещё раз.'],
+  ['unlinked','Этот аккаунт ещё не привязан к кабинету. Открой приглашение от преподавателя в боте.']
+ ]);
+ const result=new URLSearchParams(location.search).get('login');
+ const message=messages.get(result);
+ if(result)history.replaceState(history.state,'',location.pathname);
+ app.innerHTML=`<article><h2>Вход в кабинет</h2>
+  ${message?`<p role="status">${esc(message)}</p>`:''}
+  <p><a class="telegram-signin" href="/auth/telegram">Войти через Telegram</a></p>
+  <p>Если вход недоступен, отправь боту команду <code>/web</code>.</p>
+ </article>`;
+});
 </script></html>
