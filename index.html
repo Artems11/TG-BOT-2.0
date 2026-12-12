@@ -355,8 +355,10 @@ function downloadBankPdf(){
  const filename=bankTemplate?.filename||bankData?.filename;
  if(filename)downloadPdfFile('/api/template-pdf?'+new URLSearchParams({topic:bankTopic}),filename);
 }
-function homeworkPdfButton(lesson){
- return lesson.homework_filename?`<button onclick="openPDF(${lesson.id},true)">Открыть PDF домашки</button>`:'';
+function lessonPdfButtons(lesson){
+ const lessonPdf=lesson.filename?`<button onclick="openPDF(${lesson.id})">Открыть PDF</button>`:'';
+ if(!lesson.homework_filename||lesson.same_pdf)return lessonPdf;
+ return lessonPdf+`<button onclick="openPDF(${lesson.id},true)">Открыть PDF домашки</button>`;
 }
 function lessonTopicField(value,title=''){
  return `<label>Тема урока<select name="lesson_topic" onchange="this.form.elements.title.hidden=!!this.value;this.form.elements.title.disabled=!!this.value;this.form.elements.title.required=!this.value">${topics(value,'Своя тема')}</select></label>
@@ -533,14 +535,14 @@ function dismissBackdrop(event){
  const box=dialog.getBoundingClientRect();
  if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)dialog.close();
 }
-let bankTopic='',bankData=null,bankTask='',bankResult='',bankTemplate=null;
+let bankTopic='',bankData=null,bankTask='',bankResult='',bankTemplate=null,bankPage=null;
 async function openBank(){
  go('bank');
  if(!bankTopic)bankTopic=state.topics[0];
  await selectBankTopic(bankTopic);
 }
 async function selectBankTopic(topic){
- bankTopic=topic;bankData=null;bankTask='';bankResult='';bankTemplate=null;
+ bankTopic=topic;bankData=null;bankTask='';bankResult='';bankTemplate=null;bankPage=null;
  render();
  try{
   const data=await api('bank-preview',undefined,{topic});
@@ -559,7 +561,7 @@ function bankView(){
    ${bankTemplate?'<button onclick="bankTemplate=null;render()">Вернуться к просмотру</button>':''}</p>
    ${bankTemplate?templateView(bankTemplate):`
    ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать ${esc(bankData.filename)}</button>`:''}
-   ${keys.length?`<label for="bank-task">Прототип</label><select id="bank-task" onchange="bankTask=this.value;bankResult='';render()">${keys.map(id=>`<option value="${esc(id)}" ${id===bankTask?'selected':''}>${esc(id)}</option>`).join('')}</select>`:''}
+   ${keys.length?`<label for="bank-task">Прототип</label><select id="bank-task" onchange="bankTask=this.value;bankResult='';bankPage=null;render()">${bankTask?'':'<option value="">Без номера</option>'}${keys.map(id=>`<option value="${esc(id)}" ${id===bankTask?'selected':''}>${esc(id)}</option>`).join('')}</select>`:''}
    ${bankData.filename?homeworkSlides(view,bankData.python?{id:bankTask,labeled:true}:task,bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
    ${task?`<form onsubmit="testBankAnswer(event)"><label for="a0">Пробный ответ</label>
      ${task.format==='text'?`<textarea id="a0" name="answer" rows="2"></textarea>`:structuredAnswer(task,view,0,'',false,true)}
@@ -599,16 +601,29 @@ async function mountPdfSlides(){
    const linked=layout.tasks[section.dataset.task];
    const pages=linked||layout.pages;
    const labeled=section.dataset.labeled==='true';
+   const inBank=Boolean(section.dataset.topic);
+   const initial=inBank&&layout.pages.includes(bankPage)?bankPage:pages[0];
+   if(inBank)section.homeworkTasks=layout.tasks;
    const chooser=labeled?'':`<label>Слайды домашки<select aria-label="Слайды домашки" onchange="showHomeworkPage(this.closest('section'),Number(this.value))">
-   ${layout.pages.map(number=>`<option value="${number}" ${number===pages[0]?'selected':''}>Страница ${number}${linked?.includes(number)?' · этот прототип':''}</option>`).join('')}</select></label>`;
+   ${layout.pages.map(number=>`<option value="${number}" ${number===initial?'selected':''}>Страница ${number}${linked?.includes(number)?' · этот прототип':''}</option>`).join('')}</select></label>`;
    section.innerHTML=`${chooser}
    ${pages.length>1?`<div class="slide-jumps">${pages.slice(0,20).map((number,index)=>`<button type="button" onclick="showHomeworkPage(this.closest('section'),${number})">${labeled?'Слайд '+(index+1):number}</button>`).join('')}</div>`:''}
    <p role="status"></p>${zoomControls()}<div class="task-image-viewport" ${panEvents}><a class="pdf-page-link" target="_blank" rel="noopener"><img alt="Условие из PDF" onload="fitWorkImage(this)"></a></div>`;
-   if(pages.length)showHomeworkPage(section,pages[0]);
+   if(initial)showHomeworkPage(section,initial,false);
   }catch(error){if(section.isConnected)section.querySelector('[role=status]').textContent=error.message}
  }
 }
-async function showHomeworkPage(section,number){
+async function showHomeworkPage(section,number,syncPrototype=true){
+ if(syncPrototype&&section.homeworkTasks){
+  const linked=Object.keys(section.homeworkTasks).filter(task=>section.homeworkTasks[task].includes(number));
+  const next=linked.includes(bankTask)?bankTask:linked[0]||'';
+  bankPage=number;
+  if(next!==bankTask){
+   bankTask=next;bankResult='';
+   render();
+   return;
+  }
+ }
  const output=section.querySelector('[role=status]');
  const select=section.querySelector('select');
  if(select)select.value=number;
@@ -625,7 +640,7 @@ async function showHomeworkPage(section,number){
   link.href=URL.createObjectURL(blob);
   link.querySelector('img').src=link.href;
   output.textContent='';
- }catch(error){if(section.isConnected)output.textContent=error.message}
+ }catch(error){if(section.isConnected&&Number(section.dataset.page)===number)output.textContent=error.message}
 }
 let pythonIndex=0;
 const pythonDrafts=new Map();
@@ -771,7 +786,7 @@ function workView(lesson){
   <section class="work-sidebar">
 
   <h2>${esc(lesson.title)}</h2><p>${count(lesson)} из ${lesson.tasks.length} решено</p>
-  ${lesson.filename?`<button onclick="openPDF(${lesson.id})">Открыть PDF</button>`:''}${homeworkPdfButton(lesson)}
+  ${lessonPdfButtons(lesson)}
   ${nav}
   ${blank?lesson.tasks.map((item,index)=>field(lesson,item,index)).join(''):
    `${variant?`<h3>Вариант ${variant} · задания 19–21</h3>`:''}
@@ -1046,8 +1061,7 @@ function summary(lesson,teacher){
  return `<article><h3>${esc(lesson.title)}</h3>
  ${lesson.tasks.length?`<progress max="${lesson.tasks.length}" value="${count(lesson)}"></progress><p>Решено: ${count(lesson)}/${lesson.tasks.length}${teacher?'':' · '+(totals.right+totals.wrong)+' попыток'}</p>`:''}
  ${teacher?teacherAttempts(lesson):lesson.tasks.length?`<button onclick="openWork(${lesson.id})">${lesson.submitted_at?'Результаты':'Решать'}</button>`:''}
- ${lesson.filename?`<button onclick="openPDF(${lesson.id})">Открыть PDF</button>`:''}
- ${homeworkPdfButton(lesson)}${homeworkFiles(lesson,teacher)}
+ ${lessonPdfButtons(lesson)}${homeworkFiles(lesson,teacher)}
  ${!teacher&&lesson.pdf_conditions&&!lesson.tasks.length&&['detail','homework-detail'].includes(page)&&!lesson.python_tasks?.length?homeworkSlides(lesson):''}
  ${lesson.course==='python'&&lesson.has_homework?pythonHomework(lesson,teacher):!teacher&&lesson.has_homework&&!lesson.tasks.length?taskSubmission(lesson):''}</article>`;
 }

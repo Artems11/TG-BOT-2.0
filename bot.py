@@ -1,6 +1,7 @@
 import os, asyncio, sqlite3, json, hmac, hashlib, time, secrets, re
 from base64 import b64encode, urlsafe_b64encode
 from contextlib import closing
+from filecmp import cmp as same_file_contents
 import logging
 
 import jwt
@@ -670,6 +671,11 @@ async def state(r):
  for l in ls:
   page_file,page_name=homework_source(l)
   l['homework_filename']=page_name if page_file!=l['localfile'] else ''
+  if l['filename'] and l['homework_filename'] and l['localfile']:
+   lesson_path=DATA/l['localfile']
+   homework_path=homework_pdf_path(page_file)
+   l['same_pdf']=bool(homework_path and lesson_path.is_file() and homework_path.is_file()
+                      and await asyncio.to_thread(same_file_contents,lesson_path,homework_path,shallow=False))
   l['pdf_conditions']=bool(page_file) and not any(task.get('image') for task in lesson_tasks(l).values())
   l['python_submission']=(rows('SELECT code FROM python_submissions WHERE lesson=?',l['id']) or [None])[0] if python_assignment(l) else None
   if python_assignment(l):
@@ -812,7 +818,7 @@ async def schedule_inner(r):
    raise web.HTTPBadRequest(text='Укажите новую дату и время')
   if start==slot['start']:raise web.HTTPBadRequest(text='Выберите другое время')
   existing=[item for item in weekly_conflicts(slot['student']) if item['id']!=sid]
-  ensure_free(datetime.fromisoformat(start),slot['duration'],existing)
+  ensure_free(datetime.fromisoformat(start),slot['duration'],existing,zone)
   write("UPDATE schedule SET start=?,status='rescheduled',rescheduled_from=COALESCE(rescheduled_from,start) WHERE id=?",start,sid)
   return web.json_response({'ok':True})
  if d.get('cancel') or d.get('complete') or d.get('missed'):
@@ -835,10 +841,12 @@ async def schedule_inner(r):
   dates=[(x['id'],moscow_time(local_time(x['start'],zone)+offset,zone) if offset else datetime.fromisoformat(x['start']),x) for x in targets]
  else:
   dates=[(0,moscow_time(start+timedelta(weeks=i),zone),None) for i in range((end-start.date()).days//7+1)]
- excluded={x[0] for x in dates}; existing=[(datetime.fromisoformat(x['start']),x['duration']) for x in rows("SELECT * FROM schedule WHERE status NOT IN ('cancelled','missed')") if x['id'] not in excluded]
+ excluded={x[0] for x in dates}
+ existing=[slot for slot in rows("SELECT * FROM schedule WHERE status NOT IN ('cancelled','missed') ORDER BY start,id")
+           if slot['id'] not in excluded]
  for _,dt,_ in dates:
-  if any(dt<a+timedelta(minutes=m) and dt+timedelta(minutes=duration)>a for a,m in existing):raise web.HTTPConflict(text='Пересечение занятий: '+dt.isoformat())
-  existing.append((dt,duration))
+  ensure_free(dt,duration,existing,zone)
+  existing.append({'start':dt.isoformat(timespec='minutes'),'duration':duration,'student':st})
  with db:
   for ident,dt,x in dates:
    # Future series changes preserve individually planned topics after the selected lesson.
@@ -974,8 +982,8 @@ def create_weekly_slots(st,duration,rate,course,slots,zone):
   if dt<now:dt+=timedelta(days=7)
   while dt.date()<=end:
    stored=moscow_time(dt,zone)
-   ensure_free(stored,duration,existing+new)
-   new.append(dict(start=stored.isoformat(timespec='minutes'),duration=duration,series=series));dt+=timedelta(days=7)
+   ensure_free(stored,duration,existing+new,zone)
+   new.append(dict(start=stored.isoformat(timespec='minutes'),duration=duration,series=series,student=st));dt+=timedelta(days=7)
  if not new:raise web.HTTPBadRequest(text='До конца учебного года нет занятий в выбранные дни')
  db.executemany('INSERT INTO schedule(student,title,topic,start,duration,rate,course,series,recurring) VALUES(?,?,?,?,?,?,?,?,1)',[(st,'Тема не задана','',x['start'],duration,rate,course,x['series']) for x in new])
 
@@ -983,12 +991,15 @@ def weekly_conflicts(student_id):
  return rows("""SELECT schedule.* FROM schedule JOIN users ON users.id=schedule.student
  WHERE status NOT IN ('cancelled','missed') AND users.test=(SELECT test FROM users WHERE id=?)""",student_id)
 
-def ensure_free(start,duration,existing):
+def ensure_free(start,duration,existing,zone):
  end=start+timedelta(minutes=duration)
  for slot in existing:
   other=datetime.fromisoformat(slot['start'])
   if start<other+timedelta(minutes=slot['duration']) and end>other:
-   raise web.HTTPConflict(text='Пересечение занятий: '+start.isoformat(timespec='minutes'))
+   names=rows('SELECT name FROM users WHERE id=?',slot['student'])
+   name=names[0]['name'] if names else f"ученик № {slot['student']}"
+   wall=local_time(slot['start'],zone).strftime('%d.%m.%Y в %H:%M')
+   raise web.HTTPConflict(text=f'Пересечение занятий с учеником «{name}». В расписании уже есть занятие {wall}.')
 
 async def weekly_series(r):
  async with upload_lock:return await weekly_series_inner(r)
@@ -1028,10 +1039,10 @@ async def weekly_series_inner(r):
   if wall.date()>end:
    raise web.HTTPBadRequest(text='Новое время переносит часть занятий за конец учебного года')
   start=moscow_time(wall,zone) if offset else datetime.fromisoformat(slot['start'])
-  ensure_free(start,duration,existing)
+  ensure_free(start,duration,existing,zone)
   start_text=start.isoformat(timespec='minutes')
   updates.append((start_text,duration,rate,slot['id']))
-  existing.append({'start':start_text,'duration':duration})
+  existing.append({'start':start_text,'duration':duration,'student':slot['student']})
  with db:
   db.executemany('UPDATE schedule SET start=?,duration=?,rate=? WHERE id=?',updates)
  return web.json_response({'ok':True})
