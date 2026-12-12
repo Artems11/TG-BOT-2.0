@@ -14,6 +14,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 from aiogram.filters import CommandStart
+from aiogram.exceptions import TelegramNetworkError, TelegramServerError
 TOKEN=os.environ.get('BOT_TOKEN',''); URL=os.environ.get('WEBAPP_URL','').rstrip('/'); ADMINS={int(x) for x in os.environ.get('ADMIN_IDS','').replace(',', ' ').split()}; ROOT=Path(__file__).parent; DATA=Path(os.environ.get('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
 TELEGRAM_ISSUER='https://oauth.telegram.org'
 TELEGRAM_CLIENT_ID=os.getenv('TELEGRAM_CLIENT_ID','').strip()
@@ -1154,10 +1155,31 @@ def create_app():
  app.add_routes([web.get('/',index),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
+async def wait_for_bot_api(bot):
+ delay=1
+ while True:
+  try:
+   await bot.me()
+   return
+  except (TelegramNetworkError,TelegramServerError) as error:
+   logging.getLogger(__name__).warning('Telegram Bot API unavailable at startup (%s); retrying in %s s',
+                                       type(error).__name__,delay)
+   await asyncio.sleep(delay)
+   delay=min(delay*2,30)
+
 async def main():
  global bot
  if not TOKEN or not URL or not ADMINS:raise RuntimeError('Set BOT_TOKEN, WEBAPP_URL, ADMIN_IDS')
- bot=Bot(TOKEN);runner=web.AppRunner(create_app());await runner.setup();await web.TCPSite(runner,'0.0.0.0',int(os.getenv('PORT','3000'))).start()
- try:await dp.start_polling(bot)
- finally:await runner.cleanup();await bot.session.close()
+ bot=Bot(TOKEN)
+ runner=web.AppRunner(create_app())
+ try:
+  await runner.setup()
+  await web.TCPSite(runner,'0.0.0.0',int(os.getenv('PORT','3000'))).start()
+  # aiogram reuses the successful getMe result when it starts polling.
+  await wait_for_bot_api(bot)
+  await dp.start_polling(bot,close_bot_session=False)
+ finally:
+  await runner.cleanup()
+  await bot.session.close()
+
 if __name__=='__main__':asyncio.run(main())
