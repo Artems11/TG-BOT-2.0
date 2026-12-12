@@ -17,7 +17,16 @@ def page_layout(path, topic, keys, python=False):
     if not indices:
         indices = list(range(1, len(texts) + 1))
     pages_by_task = {}
-    if not python:
+    if python:
+        chapter = re.search(r'\d+(?:\.\d+)?', topic)
+        prefix = chapter[0] if chapter else '1'
+        for page in indices:
+            match = re.search(r'#\s*(\d+(?:\.\d+)?)[_.](\d+)\b', texts[page - 1][:160])
+            if match:
+                pages_by_task.setdefault(f'{match[1]}_{match[2]}', []).append(page)
+        if not pages_by_task:
+            pages_by_task = {f'{prefix}_{i}': [page] for i, page in enumerate(indices, 1)}
+    else:
         number = re.match(r'№ (\d+)', topic)
         for page in indices:
             for exam, index in re.findall(r'#\s*(\d+)_(\d+)', texts[page - 1]):

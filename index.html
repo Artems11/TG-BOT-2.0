@@ -206,6 +206,21 @@ progress,input[type=range]{accent-color:var(--accent)}
 .homework-new{display:inline-block;color:var(--accent-text);background:var(--accent);border-radius:5px;padding:2px 6px;font-size:12px;font-weight:650}
 .deadline-tint{color:var(--muted);color:color-mix(in srgb,var(--muted),var(--error) var(--deadline-shade))}
 .deadline-close{color:var(--error);font-weight:650}
+.theme-moon{display:block;width:17px;height:17px;border-radius:50%;box-shadow:-6px 3px 0 0 currentColor;transform:translate(3px,-1px)}
+.students-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.students-heading h2{margin-bottom:0}
+.pupil-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1}
+.pupil-line strong{margin-right:0}
+.pupil-dot{background:var(--pupil-color);width:13px;height:13px;border-radius:50%}
+#pupil-editor{width:min(720px,94vw);max-height:88vh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:20px}
+#pupil-editor::backdrop{background:var(--backdrop)}
+#pupil-editor .compact-fields input[type=color]{height:38px;min-width:55px;padding:4px}
+#pupil-editor h3{margin:14px 0 6px}
+.pupil-actions{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}
+.python-work{display:grid;grid-template-columns:minmax(230px,380px) minmax(0,1fr);gap:18px;margin-top:12px}
+.python-work>div,.python-input{min-width:0}
+.python-work .pdf-slides{margin-top:0}
+@media(max-width:850px){.python-work{grid-template-columns:minmax(0,1fr)}}
 </style><main><header class="app-header"><h1 id="title">Кабинет</h1><div id="header-controls"></div></header><div id="status"></div><div id="app"></div></main><nav id="nav"></nav><script>
 const pendingSlot=slot=>slot?.status==='planned'||slot?.status==='rescheduled';
 function assignmentForm(slot){
@@ -268,7 +283,7 @@ function progressView(teacher=false){
 let homeworkTemplates=null,editingTemplate='';
 function activeHomework(){
  const open=state.lessons.filter(lesson=>lesson.has_homework&&!lesson.submitted_at&&
-  (lesson.course==='python'? !lesson.python_submission:lesson.tasks.length?count(lesson)<lesson.tasks.length:!lesson.files?.submission?.length&&!!(lesson.homework_filename||lesson.filename||lesson.files?.assignment)));
+  (lesson.course==='python'? !pythonDone(lesson):lesson.tasks.length?count(lesson)<lesson.tasks.length:!lesson.files?.submission?.length&&!!(lesson.homework_filename||lesson.filename||lesson.files?.assignment)));
  open.sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||b.id-a.id);
  return `<article><h2>Текущая домашка</h2>${open.length?open.map(lesson=>`<section class="homework-debt ${newHomework(lesson)?'is-new':''}">
  <strong>${esc(lesson.title)}</strong>${newHomework(lesson)?'<span class="homework-new">Новая домашка</span>':''}<small>${deadlineStatus(lesson)}${lesson.tasks.length?` · Решено ${count(lesson)}/${lesson.tasks.length}`:''}</small>
@@ -280,6 +295,7 @@ function openStudentHomework(id){
  const lesson=state.lessons.find(item=>item.id===id);
  if(lesson.tasks.length){openWork(id);return}
  markHomeworkViewed(lesson);
+ pythonIndex=0;
  activeHomeworkDetail=id;
  go('homework-detail');
 }
@@ -384,7 +400,7 @@ function structuredAnswer(task,lesson,index,value,locked,preview=false){
  <tbody>${rows.map((row,i)=>answerTableRow(row,i,locked,task.format)).join('')}</tbody></table>`}</div>`;
 }
 function answerPair(values,locked,label){
- return values.map((value,column)=>`<input data-answer-cell inputmode="numeric" aria-label="${esc(label+(column?'второе число':'первое число'))}" value="${esc(value)}" ${locked?'disabled':''}>`);
+ return values.map((value,column)=>`<input data-answer-cell inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="${esc(label+(column?'второе число':'первое число'))}" value="${esc(value)}" ${locked?'disabled':''}>`);
 }
 function answerTableRow(values,index,locked,format){
  const name=format==='clusters'?['Файл А','Файл Б'][index]:String(index+1);
@@ -417,9 +433,6 @@ function weekText(mondayDate){
 function pupilColor(id){
  const color=state.students.find(user=>user.id===id)?.color;
  return /^#[a-f0-9]{6}$/i.test(color)?color:'#5c7fce';
-}
-async function setPupilColor(id,color){
- await savePupilChange('student_color',{student:id,color});
 }
 function weeklyOverview(pupils){
  const start=monday(localDate()),last=shiftDay(start,6);
@@ -475,7 +488,7 @@ async function loadPrototype(details,more=false){
   if(more&&button.dataset.before)args.before=button.dataset.before;
   const result=await api('attempts',undefined,args);
   const items=result.attempts.map(item=>`<li class="${item.correct?'ok':'bad'}">
-   <span>${esc(item.answer)}</span> <small>${item.correct?'Верно':item.points?'Частично верно':'Неверно'}</small></li>`).join('');
+   <span>${esc(item.answer||'Без ответа')}</span> <small>${item.correct?'Верно':item.points?'Частично верно':'Неверно'}</small></li>`).join('');
   details.querySelector('.prototype-attempts').insertAdjacentHTML('beforeend',items);
   details.dataset.loaded='1';
   button.hidden=!result.next;
@@ -537,19 +550,20 @@ async function selectBankTopic(topic){
  try{
   const data=await api('bank-preview',undefined,{topic});
   if(page!=='bank'||bankTopic!==topic)return;
-  bankData=data;bankTask=data.tasks[0]?.id||'';render();
+  bankData=data;bankTask=data.tasks[0]?.id||data.python_tasks?.[0]||'';render();
  }catch(error){err(error)}
 }
 function bankView(){
  const task=bankData?.tasks.find(item=>item.id===bankTask);
+ const keys=bankData?.python?bankData.python_tasks:bankData?.tasks.map(item=>item.id);
  const view={id:0,topic:bankTopic,has_homework:true,tasks:bankData?.tasks||[],title:bankTopic};
  return `<article><h2>Банк домашек</h2>
   <label for="bank-topic">Тема</label><select id="bank-topic" onchange="selectBankTopic(this.value)">
   ${courseTopicOptions(bankTopic)}</select>
   ${bankData?`
    ${bankData.filename?`<button onclick="downloadPdfFile('/api/template-pdf?'+new URLSearchParams({topic:bankTopic}),bankData.filename)">Скачать ${esc(bankData.filename)}</button>`:''}
-   ${bankData.tasks.length?`<label for="bank-task">Прототип</label><select id="bank-task" onchange="bankTask=this.value;bankResult='';render()">${bankData.tasks.map(item=>`<option value="${esc(item.id)}" ${item.id===bankTask?'selected':''}>${esc(item.id)}</option>`).join('')}</select>`:''}
-   ${bankData.filename?homeworkSlides(view,task,bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
+   ${keys.length?`<label for="bank-task">Прототип</label><select id="bank-task" onchange="bankTask=this.value;bankResult='';render()">${keys.map(id=>`<option value="${esc(id)}" ${id===bankTask?'selected':''}>${esc(id)}</option>`).join('')}</select>`:''}
+   ${bankData.filename?homeworkSlides(view,bankData.python?{id:bankTask,labeled:true}:task,bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
    ${task?`<form onsubmit="testBankAnswer(event)"><label for="a0">Пробный ответ</label>
      ${task.format==='text'?`<textarea id="a0" name="answer" rows="2"></textarea>`:structuredAnswer(task,view,0,'',false,true)}
      <button class="primary">Проверить</button><p class="bank-result" role="status">${esc(bankResult)}</p></form>`:''}
@@ -573,7 +587,7 @@ function courseTopicOptions(value){
   `<option value="${esc(topic)}" ${topic===value?'selected':''}>${esc(topicLabel(topic))}</option>`).join('');
 }
 function homeworkSlides(lesson,task,topic){
- return `<section class="pdf-slides" data-pdf-slides data-lesson="${lesson.id}" data-task="${esc(task?.id||'')}" data-topic="${esc(topic||'')}">
+ return `<section class="pdf-slides" data-pdf-slides data-lesson="${lesson.id}" data-task="${esc(task?.id||'')}" data-labeled="${!!task?.labeled}" data-topic="${esc(topic||'')}">
   <p role="status">Загружаем условие…</p></section>`;
 }
 function pdfQuery(section){
@@ -587,9 +601,11 @@ async function mountPdfSlides(){
    if(!section.isConnected)continue;
    const linked=layout.tasks[section.dataset.task];
    const pages=linked||layout.pages;
-   section.innerHTML=`<label>Слайды домашки<select aria-label="Слайды домашки" onchange="showHomeworkPage(this.closest('section'),Number(this.value))">
-   ${layout.pages.map(number=>`<option value="${number}" ${number===pages[0]?'selected':''}>Страница ${number}${linked?.includes(number)?' · этот прототип':''}</option>`).join('')}</select></label>
-   ${pages.length>1?`<div class="slide-jumps">${pages.slice(0,20).map(number=>`<button type="button" onclick="showHomeworkPage(this.closest('section'),${number})">${number}</button>`).join('')}</div>`:''}
+   const labeled=section.dataset.labeled==='true';
+   const chooser=labeled?'':`<label>Слайды домашки<select aria-label="Слайды домашки" onchange="showHomeworkPage(this.closest('section'),Number(this.value))">
+   ${layout.pages.map(number=>`<option value="${number}" ${number===pages[0]?'selected':''}>Страница ${number}${linked?.includes(number)?' · этот прототип':''}</option>`).join('')}</select></label>`;
+   section.innerHTML=`${chooser}
+   ${pages.length>1?`<div class="slide-jumps">${pages.slice(0,20).map((number,index)=>`<button type="button" onclick="showHomeworkPage(this.closest('section'),${number})">${labeled?'Слайд '+(index+1):number}</button>`).join('')}</div>`:''}
    <p role="status"></p>${zoomControls()}<div class="task-image-viewport" ${panEvents}><a class="pdf-page-link" target="_blank" rel="noopener"><img alt="Условие из PDF" onload="fitWorkImage(this)"></a></div>`;
    if(pages.length)showHomeworkPage(section,pages[0]);
   }catch(error){if(section.isConnected)section.querySelector('[role=status]').textContent=error.message}
@@ -597,7 +613,8 @@ async function mountPdfSlides(){
 }
 async function showHomeworkPage(section,number){
  const output=section.querySelector('[role=status]');
- section.querySelector('select').value=number;
+ const select=section.querySelector('select');
+ if(select)select.value=number;
  section.dataset.page=number;
  output.textContent='Загружаем страницу…';
  try{
@@ -613,23 +630,60 @@ async function showHomeworkPage(section,number){
   output.textContent='';
  }catch(error){if(section.isConnected)output.textContent=error.message}
 }
+let pythonIndex=0;
+const pythonDrafts=new Map();
+function pythonDone(lesson){
+ if(lesson.python_submission)return true;
+ return !!lesson.python_tasks?.length&&lesson.python_tasks.every(task=>Object.hasOwn(lesson.python_answers||{},task));
+}
 function pythonHomework(lesson,teacher){
- const submission=lesson.python_submission;
- if(teacher)return submission?`<section class="python-answer"><h4>Ответ по Python</h4>
- ${submission.code?`<pre>${esc(submission.code)}</pre>`:''}</section>`:'';
- return `<section class="python-answer"><h4>Решение на Python</h4>
- ${submission?'<p class="ok">Решение отправлено преподавателю</p>':''}
- <form onsubmit="submitPython(event,${lesson.id})">
- <label>Код<textarea name="code" rows="8" maxlength="24000" spellcheck="false">${esc(submission?.code||'')}</textarea></label>
+ const legacy=lesson.python_submission;
+ if(teacher){
+  const responses=lesson.python_answers||{};
+  return `${legacy?.code?`<section class="python-answer"><h4>Ответ к прежней выдаче</h4><pre>${esc(legacy.code)}</pre></section>`:''}
+  ${Object.entries(responses).map(([task,code])=>`<details class="weekly-series python-answer"><summary>Задание ${esc(task)} · решение</summary>
+   ${code?`<pre>${esc(code)}</pre>`:''}
+   ${(lesson.files?.['submission:'+task]||[]).map(file=>homeworkFileButton(lesson,'submission:'+task,file)).join('')}
+  </details>`).join('')}`;
+ }
+ const tasks=lesson.python_tasks||[];
+ if(!tasks.length)return pythonAnswerForm(lesson,'',legacy?.code,!!legacy);
+ if(!['detail','homework-detail'].includes(page))return `<button onclick="openStudentHomework(${lesson.id})">${pythonDone(lesson)?'Посмотреть ответы Python':'Открыть задания Python'}</button>`;
+ const position=Math.min(pythonIndex,tasks.length-1),task=tasks[position];
+ const answers=lesson.python_answers||{};
+ return `<div class="python-work">
+  <section class="python-input">
+   <div class="numbers" aria-label="Задания Python">${tasks.map((key,index)=>`<button aria-current="${index===position}" class="${Object.hasOwn(answers,key)?'right':''}"
+   onclick="selectPythonTask(${index})">${esc(key)}</button>`).join('')}</div>
+   <h4>Задание ${esc(task)}</h4>${pythonAnswerForm(lesson,task,answers[task],Object.hasOwn(answers,task))}
+   <div class="work-navigation"><button onclick="selectPythonTask(${position-1})" ${position===0?'disabled':''}>← Назад</button>
+   <button onclick="selectPythonTask(${position+1})" ${position===tasks.length-1?'disabled':''}>Далее →</button></div>
+  </section>
+  <div>${lesson.pdf_conditions?homeworkSlides(lesson,{id:task,labeled:true}):''}</div></div>`;
+}
+function pythonAnswerForm(lesson,task,stored,sent){
+ const key=lesson.id+':'+task,code=pythonDrafts.get(key)??stored??'';
+ return `<section class="python-answer">
+ ${sent?'<p class="ok">Решение отправлено преподавателю</p>':''}
+ <form autocomplete="off" data-draft="${esc(key)}" onsubmit="submitPython(event,${lesson.id})">
+ <input type="hidden" name="task" value="${esc(task)}">
+ <label for="python-code-${lesson.id}">Код</label><textarea id="python-code-${lesson.id}" name="code" rows="8" maxlength="24000" spellcheck="false" autocomplete="off"
+ placeholder="# напиши свой код здесь или прикрепи его скриншот или файл .py"
+ oninput="pythonDrafts.set(this.form.dataset.draft,this.value)">${esc(code)}</textarea>
  <label>Скриншоты или файлы .py<input type="file" name="attachment" accept="image/*,.py" multiple></label>
- <button class="primary" type="submit">${submission?'Обновить решение':'Отправить преподавателю'}</button>
- </form></section>`;
+ <button class="primary" type="submit">${sent?'Обновить решение':'Отправить преподавателю'}</button>
+ </form>${(task?lesson.files?.['submission:'+task]||[]:[]).map(file=>homeworkFileButton(lesson,'submission:'+task,file)).join('')}</section>`;
+}
+function selectPythonTask(index){
+ pythonIndex=index;
+ render();
 }
 async function submitPython(event,id){
  event.preventDefault();
  const form=event.currentTarget,data=new FormData(form);
  data.set('lesson',id);
  await savePupilChange('python-submission',data,form.querySelector('button'),()=>{
+  pythonDrafts.delete(form.dataset.draft);
   status.className='ok';status.textContent='Решение отправлено преподавателю';
  });
 }
@@ -649,18 +703,6 @@ function mastery(){
  return {catalog,solvedByTopic,mastered};
 }
 const topicLabel=topic=>state.python_titles?.[topic]||topic;
-function profileEditor(user){
- return `<details class="pupil-profile"><summary>Имя и класс</summary>
-  <form class="compact-fields" onsubmit="savePupilProfile(event,${user.id})">
-  <label>Имя<input name="name" value="${esc(user.name)}" maxlength="100" required></label>
-  <label>Класс<input name="grade" type="number" min="1" max="11" value="${esc(user.grade??'')}"></label>
-  <button class="primary">Сохранить</button></form></details>`;
-}
-async function savePupilProfile(event,id){
- event.preventDefault();
- const form=event.currentTarget,data=Object.fromEntries(new FormData(form));
- await savePupilChange('update_student',{...data,student:id},form.querySelector('button'));
-}
 let blankFocus=0;
 function workView(lesson){
  const blank=idx<0;
@@ -670,6 +712,7 @@ function workView(lesson){
  const nav=variant&&!blank?gameNavigation(lesson,variant):questionNavigation(lesson,blank);
  const firstIndex=variant?lesson.tasks.indexOf(tasks[0]):idx;
  const nextIndex=variant?firstIndex+tasks.length:idx+1;
+ const previous=variant?lesson.tasks.findIndex(item=>item.variant===lesson.tasks[firstIndex-1]?.variant):idx-1;
  const picture=variant?
   (task.image?taskImage(task,task.questions_image):lesson.pdf_conditions?homeworkSlides(lesson,task):''):
   taskCondition(lesson,task);
@@ -687,6 +730,7 @@ function workView(lesson){
    `${variant?`<h3>Вариант ${variant} · задания 19–21</h3>`:''}
    ${tasks.map(item=>field(lesson,item,lesson.tasks.indexOf(item))).join('')}
    <div class="work-navigation">
+    <button aria-label="Предыдущее задание" onclick="selectWorkTask(${previous})" ${previous<0?'disabled':''}>← Назад</button>
     <button aria-label="Следующее задание" onclick="selectWorkTask(${nextIndex})" ${nextIndex>=lesson.tasks.length?'disabled':''}>Далее →</button>
    </div>`}
    ${submissionBar(lesson)}
@@ -767,14 +811,9 @@ async function submitAllAnswers(id,button){
  const lesson=state.lessons.find(item=>item.id===id);
  if(lesson.submitted_at)return;
  const missing=pendingAnswers(lesson);
- if(missing.length){
-  if(idx>=0){blankFocus=idx;idx=-1;render()}
-  document.querySelector('[data-submit-message]').textContent='Заполните все ответы. Пропущен № '+missing[0].id;
-  selectWorkTask(lesson.tasks.indexOf(missing[0]));
-  return;
- }
+ if(missing.length&&!confirm('Без ответа: '+missing.length+'. Эти номера попадут в работу над ошибками. Отправить?'))return;
  submittingAnswers=true;button.disabled=true;
- const answers=Object.fromEntries(lesson.tasks.filter(task=>!solved(lesson,task)).map(task=>[task.id,lesson.drafts[task.id]]));
+ const answers=Object.fromEntries(lesson.tasks.filter(task=>!solved(lesson,task)).map(task=>[task.id,lesson.drafts[task.id]??'']));
  const editable=[...document.querySelectorAll('.work-sidebar input:not([disabled]),.work-sidebar textarea:not([disabled])')];
  editable.forEach(field=>{field.disabled=true});
  try{
@@ -853,7 +892,7 @@ function markHomeworkViewed(lesson){
  });
 }
 function openCalendarLesson(id){
- detailId=id;
+ detailId=id;pythonIndex=0;
  const slot=state.schedule.find(item=>item.id===id);
  markHomeworkViewed(state.lessons.find(item=>item.id===slot?.lesson));
  go('detail');
@@ -861,7 +900,7 @@ function openCalendarLesson(id){
 function deadlineStatus(lesson){
  if(!lesson||!lesson.has_homework)return '';
  if(lesson.submitted_at)return '<span class="ok">Проверена</span>';
- if(lesson.course==='python'&&lesson.python_submission)return '<span class="ok">Отправлено преподавателю</span>';
+ if(lesson.course==='python'&&pythonDone(lesson))return '<span class="ok">Отправлено преподавателю</span>';
  if(lesson.files?.submission?.length&&!lesson.tasks.length)return '<span class="ok">Файл сдан</span>';
  if(!lesson.deadline)return 'Срок не задан';
  const seconds=Date.parse(lesson.deadline+'Z')-Date.parse(zonedNow()+'Z');
@@ -922,7 +961,7 @@ async function load(draw=true){
  }
  if(draw)render();
 }
-function go(p){status.textContent='';if(p==='students'&&p!==page)weeklyStudent=null;page=p;active=null;if(mode==='teacher'&&!['history','pupil-progress'].includes(p)&&student){student=undefined;load().catch(err);return}render()}function switchMode(){status.textContent='';mode=mode==='teacher'?'student':'teacher';student=mode==='student'?state.me:undefined;page=mode==='teacher'?'calendar':'home';active=null;load().catch(err)}function err(e){status.textContent=e.message;status.className='bad';let message=document.querySelector('#lesson-editor[open] .editor-error');if(message)message.textContent=e.message}function pick(v){student=v?Number(v):undefined;active=null;load().catch(err)}
+function go(p){status.textContent='';if(p==='students'&&p!==page)weeklyStudent=null;page=p;active=null;if(mode==='teacher'&&!['history','pupil-progress'].includes(p)&&student){student=undefined;load().catch(err);return}render()}function switchMode(){status.textContent='';mode=mode==='teacher'?'student':'teacher';student=mode==='student'?state.me:undefined;page=mode==='teacher'?'calendar':'home';active=null;load().catch(err)}function err(e){status.textContent=e.message;status.className='bad';let message=document.querySelector('#lesson-editor[open] .editor-error,#pupil-editor[open] [role=alert]');if(message)message.textContent=e.message}function pick(v){student=v?Number(v):undefined;active=null;load().catch(err)}
 let selectedSchedule=null,filter='all',sound=localStorage.getItem('sound')!=='off';
 const solved=(l,t)=>protoStats(l,t.id).right>0;const first=l=>{let i=l.tasks.findIndex(t=>!solved(l,t));return i<0?0:i};const count=l=>l.tasks.filter(t=>solved(l,t)).length;
 function openWork(id){
@@ -955,7 +994,7 @@ if(mode==='teacher'&&page==='history')html=archiveView(true);
 if(mode==='teacher'&&page==='pupil-progress')html=progressView(true);
 if(mode==='teacher'&&page==='templates')html=templateView();
 if(mode==='teacher'&&page==='bank')html=bankView();
-document.body.classList.toggle('journal-page',mode==='teacher'&&page==='calendar');for(const link of app.querySelectorAll('.pdf-page-link[href]'))URL.revokeObjectURL(link.href);app.innerHTML=(html||'<p>Пока нет занятий.</p>');restoreJournal();fitWorkImages();mountPdfSlides();let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{const data=lessonFormData(f);data.set('has_homework',f.elements.has_homework.checked?'1':'0');await api('upload',data);clearJournalEditor();status.textContent='Занятие сохранено';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();let button=sf.querySelector('button');button.disabled=true;try{await api('schedule',Object.fromEntries(lessonFormData(sf)));clearJournalEditor();await load()}catch(e){err(e);button.disabled=false}}}
+document.body.classList.toggle('journal-page',mode==='teacher'&&page==='calendar');for(const link of app.querySelectorAll('.pdf-page-link[href]'))URL.revokeObjectURL(link.href);app.innerHTML=(html||'<p>Пока нет занятий.</p>');restoreJournal();restorePupilCard();fitWorkImages();mountPdfSlides();let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{const data=lessonFormData(f);data.set('has_homework',f.elements.has_homework.checked?'1':'0');await api('upload',data);clearJournalEditor();status.textContent='Занятие сохранено';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();let button=sf.querySelector('button');button.disabled=true;try{await api('schedule',Object.fromEntries(lessonFormData(sf)));clearJournalEditor();await load()}catch(e){err(e);button.disabled=false}}}
 function summary(lesson,teacher){
  const totals=attemptTotals(lesson);
  return `<article><h3>${esc(lesson.title)}</h3>
@@ -963,7 +1002,7 @@ function summary(lesson,teacher){
  ${teacher?teacherAttempts(lesson):lesson.tasks.length?`<button onclick="openWork(${lesson.id})">${lesson.submitted_at?'Результаты':'Решать'}</button>`:''}
  ${lesson.filename?`<button onclick="openPDF(${lesson.id})">Открыть PDF</button>`:''}
  ${homeworkPdfButton(lesson)}${homeworkFiles(lesson,teacher)}
- ${!teacher&&lesson.pdf_conditions&&!lesson.tasks.length&&['detail','homework-detail'].includes(page)?homeworkSlides(lesson):''}
+ ${!teacher&&lesson.pdf_conditions&&!lesson.tasks.length&&['detail','homework-detail'].includes(page)&&!lesson.python_tasks?.length?homeworkSlides(lesson):''}
  ${lesson.course==='python'&&lesson.has_homework?pythonHomework(lesson,teacher):!teacher&&lesson.has_homework&&!lesson.tasks.length?taskSubmission(lesson):''}</article>`;
 }
 let journalFilter='all',financeMonth='';
@@ -992,7 +1031,7 @@ function renderHeader(){
 }
 function updateThemeButton(button){
  const dark=document.documentElement.dataset.theme==='dark';
- button.textContent=dark?'☀':'☾';
+ button.innerHTML=dark?'☀':'<span class="theme-moon" aria-hidden="true"></span>';
  const caption=dark?'Светлая тема':'Тёмная тема';
  button.title=caption;
  button.setAttribute('aria-label',caption);
@@ -1185,7 +1224,7 @@ function exportJournal(){
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function journalEditor(){let x=selectedSchedule;return `<dialog id="lesson-editor" aria-labelledby="editor-title" onclose="closeJournalEditor()" onclick="dismissBackdrop(event)"><button class="close-editor" onclick="this.closest('dialog').close()" aria-label="Закрыть">×</button>${pendingSlot(x)?`<article><button class="primary" onclick="page='assign';render()">Завершить занятие</button><button onclick="completeLesson(${x.id})">Проведено без ДЗ</button><button onclick="markMissed(${x.id})">Пропущено</button><button onclick="cancelLesson(${x.id})">Отменить</button>${moveForm(x)}</article>`:''}<article><h2 id="editor-title">${x?'Изменить занятие':'Новое занятие / серия'}</h2>${x?.rescheduled_from?`<p>Изначально: ${esc(formatStart(x.rescheduled_from))}</p>`:''}<form id="schedule"><p class="editor-error" role="alert"></p><input type="hidden" name="id" value="${x?.id||''}"><label>Ученик</label><select name="student">${options(x?.student||journalDraft?.student||state.me)}</select>${lessonTopicField(x?.lesson_topic,x?.title)}<label>Домашка<select name="topic">${topics(x?.topic,'Без домашки')}</select></label><label>Дата и время (${esc(zoneLabel())})</label><input type="datetime-local" name="start" required value="${esc(x?.start||journalDraft?.start||localDate()+'T15:00')}"><label>Минут</label><input type="number" name="duration" value="${x?.duration||journalDraft?.duration||60}" min="1" max="480"><label>Стоимость урока, ₽</label><input type="number" name="rate" min="0" value="${x?.rate??journalDraft?.rate??0}">${x?`<label>Применить изменения</label><p class="form-help">Серия — уроки, которые повторяются каждую неделю до указанной даты.</p><select name="scope"><option value="one">Только этот урок</option>${x.status!=='rescheduled'?'<option value="future">Этот и следующие еженедельные уроки</option>':''}</select>`:`<label>Повторять еженедельно до (для разового оставь пустым)</label><input type="date" name="end" value="">`}<button class="primary" ${x&&!pendingSlot(x)?'disabled':''}>Сохранить</button></form></article></dialog>`}
+function journalEditor(){let x=selectedSchedule;return `<dialog id="lesson-editor" aria-labelledby="editor-title" onclose="closeJournalEditor()" onclick="dismissBackdrop(event)"><button class="close-editor" onclick="this.closest('dialog').close()" aria-label="Закрыть">×</button>${pendingSlot(x)?`<article><button class="primary" onclick="page='assign';render()">Завершить занятие</button><button onclick="completeLesson(${x.id})">Проведено без ДЗ</button><button onclick="markMissed(${x.id})">Пропущено</button><button onclick="cancelLesson(${x.id})">Отменить</button>${moveForm(x)}</article>`:''}<article><h2 id="editor-title">${x?'Изменить занятие':'Новое занятие / серия'}</h2>${x?.rescheduled_from?`<p>Изначально: ${esc(formatStart(x.rescheduled_from))}</p>`:''}<form id="schedule"><p class="editor-error" role="alert"></p><input type="hidden" name="id" value="${x?.id||''}"><label>Ученик</label><select name="student" onchange="defaultLessonRate(this)">${options(x?.student||journalDraft?.student||state.me)}</select>${lessonTopicField(x?.lesson_topic,x?.title)}<label>Домашка<select name="topic">${topics(x?.topic,'Без домашки')}</select></label><label>Дата и время (${esc(zoneLabel())})</label><input type="datetime-local" name="start" required value="${esc(x?.start||journalDraft?.start||localDate()+'T15:00')}"><label>Минут</label><input type="number" name="duration" value="${x?.duration||journalDraft?.duration||60}" min="1" max="480"><label>Стоимость урока, ₽</label><input type="number" name="rate" min="0" value="${x?.rate??journalDraft?.rate??state.students.find(user=>user.id===(journalDraft?.student||state.me))?.default_rate??0}">${x?`<label>Применить изменения</label><p class="form-help">Серия — уроки, которые повторяются каждую неделю до указанной даты.</p><select name="scope"><option value="one">Только этот урок</option>${x.status!=='rescheduled'?'<option value="future">Этот и следующие еженедельные уроки</option>':''}</select>`:`<label>Повторять еженедельно до (для разового оставь пустым)</label><input type="date" name="end" value="">`}<button class="primary" ${x&&!pendingSlot(x)?'disabled':''}>Сохранить</button></form></article></dialog>`}
 async function completeLesson(id){if(!confirm('Отметить проведённым без домашнего задания?'))return;try{await api('schedule',{id,complete:true});clearJournalEditor();await load()}catch(e){err(e)}}
 let detailId=null,archiveSort='new',archiveSearch='';const statusLabel=s=>({planned:'Запланировано',rescheduled:'Перенесено',completed:'Проведено',missed:'Пропущено',cancelled:'Отменено'}[s]||s);
 let studentWeek=null;
@@ -1334,40 +1373,76 @@ async function downloadPdfFile(url,filename){
  }catch(error){err(error)}
 }
 let weeklyStudent=null;
+function pupilSeries(id){
+ const now=zonedNow(),found=new Map();
+ for(const slot of state.schedule){
+  if(slot.student!==id||!slot.recurring||!pendingSlot(slot)||(slot.instant?Date.parse(slot.instant)<Date.now():slot.start<now))continue;
+  if(!found.has(slot.series))found.set(slot.series,slot);
+ }
+ return [...found.values()].sort((a,b)=>weekday(a.start.slice(0,10))-weekday(b.start.slice(0,10))||a.start.slice(11).localeCompare(b.start.slice(11)));
+}
 function studentsView(){
  const pupils=state.students.filter(user=>!state.admin_ids.includes(user.id));
  const chosen=pupils.find(user=>user.id===weeklyStudent);
- const now=zonedNow();
- const series=new Map();
- for(const slot of state.schedule){
-  if(slot.student!==chosen?.id||!slot.recurring||!pendingSlot(slot)||(slot.instant?Date.parse(slot.instant)<Date.now():slot.start<now)||series.has(slot.series))continue;
-  series.set(slot.series,slot);
- }
- return `<div class="students-layout"><div><article class="students-card"><h2>Ученики</h2>
- <form class="compact-fields" onsubmit="createPupil(event)">
- <label>Имя<input name="name" maxlength="100" required></label>
- <label>Класс<input name="grade" type="number" min="1" max="11"></label>
- <label class="check-label"><input type="checkbox" name="test" value="1" checked> Тестовый ученик</label>
- <button class="primary">Добавить</button></form>
- ${pupils.length?`<ul class="pupil-list">${pupils.map(user=>`<li><label class="pupil-color"><input type="color" aria-label="Цвет ученика ${esc(user.name)}" value="${pupilColor(user.id)}" onchange="setPupilColor(${user.id},this.value)"></label><strong>${esc(user.name)}${user.grade?`<small class="pupil-grade">· ${user.grade} класс</small>`:''}</strong>${profileEditor(user)}
- <button onclick="weeklyStudent=weeklyStudent===${user.id}?null:${user.id};render()">Расписание</button>
- <button onclick="showPupilStats(${user.id})">Статистика</button>
- ${state.schedule.some(slot=>slot.student===user.id&&pendingSlot(slot))?`<button class="danger" onclick="unscheduleStudent(${user.id},this)">Убрать из расписания</button>`:''}
- ${user.test?`<button onclick="preview(${user.id})">Войти как ученик</button>`:user.id<0?`<button onclick="inviteStudent(${user.id})">Приглашение</button>`:''}</li>`).join('')}</ul>`:'<p>Пока нет учеников.</p>'}</article>
- ${chosen?`<article class="students-card"><h2>Постоянное расписание</h2><button onclick="weeklyStudent=null;render()">Скрыть расписание</button>
- <label>Ученик<select onchange="weeklyStudent=Number(this.value);render()">${pupils.map(user=>`<option value="${user.id}" ${user.id===chosen.id?'selected':''}>${esc(user.name)}</option>`).join('')}</select></label>
- ${[...series.values()].map(weeklySeriesCard).join('')||'<p>Будущих регулярных занятий пока нет.</p>'}
- <h3>Добавить дни занятий</h3>
- <form onsubmit="weeklySave(event)">
- <input type="hidden" name="student" value="${chosen.id}">
+ return `<div class="students-layout"><div><article class="students-card"><div class="students-heading">
+ <h2>Ученики</h2><button class="primary" onclick="openPupilCard('new')">Добавить ученика</button>
+ </div>${pupils.length?`<ul class="pupil-list">${pupils.map(user=>{
+  const cadence=pupilSeries(user.id).map(slot=>shortDays[weekday(slot.start.slice(0,10))]+' '+slot.start.slice(11,16));
+  return `<li><div class="pupil-line"><span class="pupil-dot" style="--pupil-color:${pupilColor(user.id)}"></span>
+  <strong>${esc(user.name)}</strong>${user.grade?`<small>${user.grade} класс</small>`:''}
+  <small>${esc(cadence.join(' · ')||'Нет регулярных занятий')}</small></div>
+  <button onclick="openPupilCard(${user.id})">Редактировать</button></li>`;
+ }).join('')}</ul>`:'<p>Пока нет учеников.</p>'}</article></div>${weeklyOverview(pupils)}</div>
+ ${chosen||weeklyStudent==='new'?pupilCard(chosen):''}`;
+}
+function openPupilCard(id){
+ weeklyStudent=id;
+ render();
+}
+function pupilCard(user){
+ const series=user?pupilSeries(user.id):[];
+ const future=user&&state.schedule.find(slot=>slot.student===user.id&&pendingSlot(slot)&&slot.start>=zonedNow());
+ const rate=user?.default_rate??future?.rate??1500;
+ return `<dialog id="pupil-editor" aria-labelledby="pupil-editor-heading" onclose="weeklyStudent=null;render()" onclick="dismissBackdrop(event)">
+ <header class="students-heading"><h2 id="pupil-editor-heading">${user?'Редактировать ученика':'Добавить ученика'}</h2><button type="button" aria-label="Закрыть" onclick="this.closest('dialog').close()">×</button></header>
+ <form id="pupil-card" onsubmit="savePupilCard(event,${user?.id||0})">
+ <div class="compact-fields"><label>Имя<input name="name" maxlength="100" value="${esc(user?.name||'')}" required></label>
+ <label>Класс<input name="grade" type="number" min="1" max="11" value="${user?.grade??''}"></label>
+ <label>Цвет<input name="color" type="color" value="${user?pupilColor(user.id):'#5c7fce'}"></label>
+ <label>Ставка, ₽<input name="rate" type="number" min="0" max="1000000" value="${rate}" required></label></div>
+ ${user?'':'<label class="inline-check"><input type="checkbox" name="test" checked> Тестовый ученик</label>'}
+ <h3>${series.length?'Добавить дни':'Регулярное расписание'}</h3>
  <div class="weekday-picker">${shortDays.map((name,i)=>`<button type="button" aria-label="${dayNames[i]}" aria-pressed="false" onclick="toggleWeekday(this,${i})">${name}</button>`).join('')}</div>
  <div class="compact-fields weekday-times">${dayNames.map((name,i)=>`<label hidden data-day="${i}">${name}<input type="time" name="time${i}" value="15:00" required disabled></label>`).join('')}</div>
- <div class="compact-fields">
-
- <label>Минут<input name="duration" type="number" value="60" min="1" max="480" required></label>
- <label>Стоимость, ₽<input name="rate" type="number" value="1500" min="0" max="1000000" required></label>
- <button class="primary">Добавить до ${shortDate(state.year_end)}</button></div>
- </form></article>`:''}</div>${weeklyOverview(pupils)}</div>`;
+ <div class="compact-fields"><label>Длительность, мин<input name="duration" type="number" value="60" min="1" max="480" required></label>
+ <button class="primary" type="submit">${user?'Сохранить изменения':'Добавить ученика'}</button></div>
+ <p class="bad" role="alert"></p></form>
+ ${series.length?`<h3>Действующее расписание</h3>${series.map(weeklySeriesCard).join('')}`:''}
+ ${user?`<footer class="pupil-actions"><button onclick="showPupilStats(${user.id})">Статистика</button>
+ ${user.test?`<button onclick="preview(${user.id})">Войти как ученик</button>`:user.id<0?`<button onclick="inviteStudent(${user.id})">Приглашение</button>`:''}
+ ${state.schedule.some(slot=>slot.student===user.id&&pendingSlot(slot))?`<button class="danger" onclick="unscheduleStudent(${user.id},this)">Убрать из расписания</button>`:''}</footer>`:''}
+ </dialog>`;
+}
+async function savePupilCard(event,id){
+ event.preventDefault();
+ const form=event.currentTarget,data=Object.fromEntries(new FormData(form));
+ const button=form.querySelector('button[type=submit]');
+ const slots=dayNames.map((_,day)=>({day,time:data['time'+day]})).filter(slot=>slot.time);
+ button.disabled=true;
+ try{
+  await api('pupil-card',{student:id,name:data.name,grade:data.grade,color:data.color,rate:data.rate,duration:data.duration,test:!!data.test,slots});
+  weeklyStudent=null;
+  await load();
+ }catch(error){form.querySelector('[role=alert]').textContent=error.message;button.disabled=false}
+}
+function restorePupilCard(){
+ const dialog=document.querySelector('#pupil-editor');
+ if(dialog&&!dialog.open)dialog.showModal();
+}
+function defaultLessonRate(select){
+ if(select.form.elements.id.value)return;
+ const rate=state.students.find(user=>user.id===Number(select.value))?.default_rate;
+ if(rate!=null)select.form.elements.rate.value=rate;
 }
 function weeklySeriesCard(slot){
  const day=weekday(slot.start.slice(0,10));
@@ -1387,18 +1462,6 @@ function toggleWeekday(button,index){
  input.disabled=label.hidden;
  button.setAttribute('aria-pressed',String(!label.hidden));
  if(!label.hidden)input.focus();
-}
-async function createPupil(event){
- event.preventDefault();
- const form=event.currentTarget,fields=Object.fromEntries(new FormData(form));
- await savePupilChange('create_student',{name:fields.name,grade:fields.grade,test:!!fields.test},form.querySelector('button'));
-}
-async function weeklySave(event){
- event.preventDefault();
- const form=event.currentTarget,fields=Object.fromEntries(new FormData(form));
- fields.slots=dayNames.map((_,day)=>({day,time:fields['time'+day]})).filter(slot=>slot.time);
- if(!fields.slots.length){err(Error('Выберите хотя бы один день недели'));return}
- await savePupilChange('weekly',fields,form.querySelector('button.primary'));
 }
 async function editWeekly(event){
  event.preventDefault();
@@ -1456,7 +1519,7 @@ function field(lesson,task,index){
  const correct=solved(lesson,task),locked=Boolean(lesson.submitted_at)||correct;
  const value=locked?(attempt?.answer||''):lesson.drafts?.[task.id]??attempt?.answer??'';
  const expected=lesson.correct_answers?.[task.id];
- const attributes=`id="a${index}" class="${correct?'right':lesson.submitted_at?'wrong':''}" ${locked?'disabled':''} placeholder="Ответ" oninput="saveDraft(${lesson.id},${index},this.value)"`;
+ const attributes=`id="a${index}" class="${correct?'right':lesson.submitted_at?'wrong':''}" ${locked?'disabled':''} placeholder="Ответ" name="response-${lesson.id}-${esc(task.id)}" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="saveDraft(${lesson.id},${index},this.value)"`;
  const answer=['pair','table','clusters'].includes(task.format)?structuredAnswer(task,lesson,index,value,locked):task.multiline?
   `<textarea ${attributes} rows="4">${esc(value)}</textarea>`:`<input ${attributes} value="${esc(value)}">`;
  return `<section class="work-question" id="work-question-${index}"><label for="a${index}">Задача ${esc(task.id)}</label>
