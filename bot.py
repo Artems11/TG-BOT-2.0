@@ -80,7 +80,7 @@ db.execute('CREATE TABLE IF NOT EXISTS python_submissions(lesson INTEGER PRIMARY
 db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(correction_of) WHERE correction_of IS NOT NULL')
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
-BUILD='0.5.3'
+BUILD='0.5.4'
 UPDATED_AT='2026-12-13'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
@@ -530,8 +530,9 @@ def rar_entries(data):
  try:
   from libarchive import memory_reader
   from libarchive.exception import ArchiveError
- except (ImportError,OSError) as error:
-  raise web.HTTPServiceUnavailable(text='На сервере нужно установить libarchive для загрузки RAR') from error
+ except (ImportError,OSError,AttributeError) as error:
+  logging.getLogger(__name__).warning('RAR reader unavailable (%s)',type(error).__name__)
+  raise web.HTTPServiceUnavailable(text='На сервере недоступна распаковка RAR. Используйте ZIP или сборку с libarchive.') from error
  try:
   with memory_reader(data) as archive:
    for item in archive:

@@ -614,7 +614,7 @@ function bankView(){
  const view={id:0,topic:bankTopic,has_homework:true,tasks:bankData?.tasks||[],title:bankTopic};
  return `<article><h2>Банк домашек</h2>
   <button onclick="newMockTemplate()">Добавить пробник</button>
-  <label for="bank-topic">Тема</label><select id="bank-topic" onchange="selectBankTopic(this.value)">
+  <select id="bank-topic" aria-label="Шаблон домашки" onchange="selectBankTopic(this.value)">
   ${courseTopicOptions(bankTopic)}</select>
   ${bankData?`<p><button onclick="editBankTemplate()" ${bankTemplate?'hidden':''}>Редактировать шаблон</button>
    ${bankTemplate?'<button onclick="bankTemplate=null;render()">Вернуться к просмотру</button>':''}</p>

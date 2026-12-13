@@ -1,0 +1,13 @@
+*
+!Dockerfile
+!requirements.txt
+!bot.py
+!homework_pdf.py
+!bank.json
+!index.html
+!static
+!static/**
+!homework_data
+!homework_data/**
+!python_handouts
+!python_handouts/**
