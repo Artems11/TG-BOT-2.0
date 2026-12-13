@@ -80,7 +80,8 @@ db.execute('CREATE TABLE IF NOT EXISTS python_submissions(lesson INTEGER PRIMARY
 db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(correction_of) WHERE correction_of IS NOT NULL')
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
-BUILD='0.5.2'
+BUILD='0.5.3'
+UPDATED_AT='2026-12-13'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -525,32 +526,63 @@ async def get_templates(r):
   for topic in homework_topics() for template in [template_record(topic)]
  })
 
+def rar_entries(data):
+ try:
+  from libarchive import memory_reader
+  from libarchive.exception import ArchiveError
+ except (ImportError,OSError) as error:
+  raise web.HTTPServiceUnavailable(text='На сервере нужно установить libarchive для загрузки RAR') from error
+ try:
+  with memory_reader(data) as archive:
+   for item in archive:
+    if item.isdir:continue
+    if not item.isreg:raise ValueError()
+    yield item.pathname,item.size,item.get_blocks()
+ except ArchiveError as error:
+  raise ValueError('Не удалось прочитать RAR') from error
+
+def zip_entries(data):
+ with ZipFile(BytesIO(data)) as archive:
+  for item in archive.infolist():
+   if item.is_dir():continue
+   with archive.open(item) as source:
+    yield item.filename,item.file_size,iter(lambda:source.read(64*1024),b'')
+
 def mock_archive(field):
  if not getattr(field,'filename',None):return None,[]
  limit=25*1024**2
  data=field.file.read(limit+1)
  if len(data)>limit:raise web.HTTPBadRequest(text='Архив пробника должен быть до 25 МБ')
  try:
-  with ZipFile(BytesIO(data)) as archive:
-   entries=[item for item in archive.infolist() if not item.is_dir() and not item.filename.startswith('__MACOSX/')]
-   if len(entries)>28 or sum(item.file_size for item in entries)>limit:raise ValueError()
-   pdf=None
-   materials=[]
-   for item in entries:
-    name=Path(item.filename.replace(chr(92),'/')).name
-    if not name or not name.isprintable() or len(name)>180:raise ValueError()
+  pdf=None
+  materials=[]
+  total=0
+  if data.startswith(b'Rar!\x1a\x07'):entries=rar_entries(data)
+  else:entries=zip_entries(data)
+  with closing(entries):
+   for index,(path,size,blocks) in enumerate(entries):
+    if path.startswith('__MACOSX/'):continue
+    name=Path(path.replace(chr(92),'/')).name
+    if index>=28 or not name or not name.isprintable() or len(name)>180:raise ValueError()
     ext=Path(name).suffix.lower()
+    maximum=19*1024**2 if ext=='.pdf' else MAX_HOMEWORK_FILE
+    if size is None or not 0<=size<=maximum or total+size>limit:raise ValueError()
+    content=bytearray()
+    for block in blocks:
+     if len(content)+len(block)>size:raise ValueError()
+     content.extend(block)
+    if len(content)!=size:raise ValueError()
+    total+=size
     if ext=='.pdf':
-     if pdf or item.file_size>19*1024**2:raise ValueError()
-     pdf=(name,archive.read(item))
+     if pdf or not content.startswith(b'%PDF-'):raise ValueError()
+     pdf=(name,bytes(content))
     elif ext in {'.xlsx','.xls','.ods','.csv','.txt','.docx','.odt','.png','.jpg','.jpeg','.py'}:
-     if item.file_size>MAX_HOMEWORK_FILE:raise ValueError()
-     materials.append((name,archive.read(item)))
+     materials.append((name,bytes(content)))
     else:raise ValueError()
-   if not pdf or not pdf[1].startswith(b'%PDF-'):raise ValueError()
-   return pdf,materials
- except (BadZipFile,RuntimeError,ValueError,NotImplementedError) as error:
-  raise web.HTTPBadRequest(text='В ZIP нужен один читаемый PDF и файлы к заданиям, до 25 МБ после распаковки') from error
+  if not (pdf or materials):raise ValueError()
+  return pdf,materials
+ except (BadZipFile,RuntimeError,ValueError,NotImplementedError,EOFError,OSError) as error:
+  raise web.HTTPBadRequest(text='Загрузите читаемый ZIP или RAR с файлами к заданиям, до 25 МБ после распаковки') from error
 
 async def update_template(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
@@ -589,10 +621,11 @@ async def update_template(r):
  except (KeyError,ValueError,TypeError):
   raise web.HTTPBadRequest(text='Укажите ответы ко всем 27 заданиям в правильном формате' if is_mock else 'Проверьте номера и формат ответов. Для № 19–21 в каждом варианте нужны все три ответа.')
  pdf=pdf_field(form.get('pdf'))
- archive_pdf,materials=mock_archive(form.get('archive')) if is_mock else (None,[])
- if pdf and archive_pdf:raise web.HTTPBadRequest(text='Загрузите либо PDF, либо ZIP')
+ archive_field=form.get('archive')
+ has_archive=is_mock and bool(getattr(archive_field,'filename',None))
+ archive_pdf,materials=await asyncio.to_thread(mock_archive,archive_field) if has_archive else (None,[])
  pdf=pdf or archive_pdf
- if creating and not pdf:raise web.HTTPBadRequest(text='Прикрепите PDF или ZIP пробника')
+ if creating and not pdf:raise web.HTTPBadRequest(text='Прикрепите PDF с условиями в отдельном поле')
  if is_python and not pdf:raise web.HTTPBadRequest(text='Выберите новый PDF')
  async with upload_lock:
   if creating and topic in mock_topics():raise web.HTTPConflict(text='Пробник с таким названием уже есть')
@@ -612,7 +645,8 @@ async def update_template(r):
   try:
    with db:
     db.execute('INSERT OR REPLACE INTO homework_templates VALUES(?,?,?,?)',(topic,json.dumps(tasks,ensure_ascii=False),filename,localfile))
-    if archive_pdf:
+    if has_archive:
+     db.execute('DELETE FROM mock_materials WHERE pdf=?',(localfile,))
      db.executemany('INSERT INTO mock_materials VALUES(?,?,?)',[(localfile,name,content) for name,content in materials])
     elif is_mock and pdf:
      db.execute('INSERT INTO mock_materials SELECT ?,filename,content FROM mock_materials WHERE pdf=?',(localfile,previous['localfile']))
@@ -784,7 +818,7 @@ async def state(r):
    slot['start']=local_time(slot['start'],zone).isoformat(timespec='minutes')
    if slot['rescheduled_from']:slot['rescheduled_from']=local_time(slot['rescheduled_from'],zone).isoformat(timespec='minutes')
  offset=int(datetime.now(zone).utcoffset().total_seconds()//60)-180
- return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'mock_topics':mock_topics() if u in ADMINS else [],'ready_mock_topics':[topic for topic in mock_topics() if mock_ready(template_record(topic))] if u in ADMINS else [],'server_time':int(time.time()),'python_topics':list(PYTHON_TOPICS),'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
+ return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'mock_topics':mock_topics() if u in ADMINS else [],'ready_mock_topics':[topic for topic in mock_topics() if mock_ready(template_record(topic))] if u in ADMINS else [],'server_time':int(time.time()),'version':BUILD,'updated_at':UPDATED_AT,'python_topics':list(PYTHON_TOPICS),'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -1214,11 +1248,11 @@ async def homework_material(r):
   'X-Content-Type-Options':'nosniff',
  })
 
-def build_mock_download(path, filename, materials):
+def build_mock_download(materials):
  archive=BytesIO()
  with ZipFile(archive,'w',compression=ZIP_DEFLATED) as output:
   used=set()
-  for name,content in [(filename,path.read_bytes()),*materials]:
+  for name,content in materials:
    safe=Path(name.replace(chr(92),'/')).name.strip()
    if safe in ('','.','..'):safe='Файл'
    stem,suffix=Path(safe).stem,Path(safe).suffix
@@ -1240,12 +1274,11 @@ async def download_mock(r):
  lesson=matches[0]
  if uid not in ADMINS and not lesson['mock_ends_at']:
   raise web.HTTPForbidden(text='Сначала начните пробник')
- localfile,filename=homework_source(lesson)
- path=homework_pdf_path(localfile)
- if not path or not path.is_file():raise web.HTTPNotFound()
+ _,filename=homework_source(lesson)
  materials=[(item['filename'],item['content']) for item in rows(
   "SELECT filename,content FROM homework_attachments WHERE lesson=? AND kind='assignment' ORDER BY id",lid)]
- content=await asyncio.to_thread(build_mock_download,path,filename,materials)
+ if not materials:raise web.HTTPNotFound(text='У этого пробника нет дополнительных файлов')
+ content=await asyncio.to_thread(build_mock_download,materials)
  return web.Response(body=content,content_type='application/zip',headers={
   'Content-Disposition':content_disposition_header('attachment',filename=Path(filename).stem+'.zip'),
   'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',

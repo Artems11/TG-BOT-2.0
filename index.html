@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><title>Кабинет преподавателя</title><meta name="viewport" content="width=device-width,initial-scale=1"><script>document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"</script><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Учебная платформа</title><meta name="viewport" content="width=device-width,initial-scale=1"><script>document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"</script><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
 *{box-sizing:border-box}body{margin:0;background:#101522;color:#edf1fa;font:16px system-ui;padding:20px 16px 100px}main{max-width:1250px;margin:auto}h1{font-size:27px;margin:12px 0}small,p{color:#a7b3c9}article{background:#1b2334;border:1px solid #303b51;border-radius:18px;padding:16px;margin:12px 0}button,input,select,textarea{font:inherit;border-radius:11px;padding:12px;border:1px solid #39465f;color:inherit;background:#252f44;max-width:100%}input,select,textarea{width:100%;margin:5px 0 12px}button{cursor:pointer;margin:4px 4px 4px 0}button.primary{background:#6259dc;border:0}img{width:100%;border-radius:8px;background:white}nav{position:fixed;bottom:0;left:0;right:0;background:#192133;padding:12px;text-align:center}label{font-size:14px;color:#b9c4da}.ok{color:#71e5aa}.bad{color:#ff9292}progress{width:100%;accent-color:#7d72f3}a{color:#a8b7ff}input{min-width:0;resize:none}.right{background:#16382c;border-color:#22c55e}.wrong{background:#40252e;border-color:#ef4444}nav{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:8px}nav button{font-size:13px;padding:8px;margin:0}body{padding-bottom:140px}.numbers button{min-width:38px}.slot{display:block;width:100%;text-align:left}  .journal{overflow:auto;max-height:65vh}.journal table{border-collapse:separate;border-spacing:3px;min-width:100%;font-size:13px}.journal td,.journal th{min-width:140px;padding:8px;background:#252f44;vertical-align:top}.journal th:first-child,.journal td:first-child{position:sticky;left:0;z-index:1;min-width:150px;background:#303b51}.journal th{position:sticky;top:0;z-index:2}.journal button{width:100%;text-align:left;font-size:13px;padding:8px}.journal .completed{background:#164333}.journal .cancelled{background:#4b252d}.journal .planned{background:#252f44}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.toolbar>*{width:auto}.metrics{display:flex;flex-wrap:wrap;gap:12px}.metrics article{flex:1;min-width:150px}@media(min-width:900px){body{padding:24px 32px 100px}nav button{font-size:15px}} body{background:#f4f6f5;color:#182b24}main{max-width:1520px}article{background:white;border-color:#dbe4df;border-radius:12px}small,p,label{color:#50635a}
 button,input,select,textarea{background:#fff;border-color:#cddbd3;border-radius:7px}button:hover{border-color:#3b8565}button.primary{background:#176447;color:white}.ok{color:#176447}.bad{color:#a12739}.right{background:#e3f5e9}.wrong{background:#fce7eb}a{color:#176447}
 nav{z-index:5;background:#fff;border-top:1px solid #dbe4df}nav button{padding:9px 13px}#status:not(:empty){padding:8px 0}
@@ -102,8 +102,8 @@ progress,input[type=range]{accent-color:var(--accent)}
 .task-submission{margin:10px 0}
 .task-material{margin:8px 0}.task-material a{display:inline-block;padding:8px 12px;border:1px solid var(--line);border-radius:7px}.task-material a:hover{border-color:var(--focus)}
 .task-question{white-space:pre-line;max-width:65ch;color:var(--text);line-height:1.55}
-.app-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px}
-.app-header #title{margin:0}
+.app-header{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:0 0 16px}
+
 #header-controls{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .theme-toggle,#preferences>summary{display:grid;place-items:center;min-height:38px;min-width:40px;padding:5px 9px;margin:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);cursor:pointer}
 .theme-toggle{font-size:21px;line-height:1}
@@ -121,7 +121,7 @@ progress,input[type=range]{accent-color:var(--accent)}
 .numbers{margin:4px 0}
 .finance-tests{display:flex;align-items:center;gap:8px}
 .finance-tests input{width:auto;margin:0}
-@media(max-width:480px){.app-header #title{font-size:18px}}
+
 .inline-check{display:flex;align-items:center;gap:8px;margin:9px 0}
 .inline-check input{width:auto;margin:0}
 #upload fieldset{margin:8px 0 12px;border:1px solid var(--line);border-radius:8px}
@@ -222,7 +222,21 @@ progress,input[type=range]{accent-color:var(--accent)}
 .python-work .pdf-slides{margin-top:0}
 @media(max-width:850px){.python-work{grid-template-columns:minmax(0,1fr)}}
 .telegram-signin{display:inline-block;padding:12px 16px;border-radius:8px;background:#1655a6;color:#fff;text-decoration:none;font-weight:600}
-</style><main><header class="app-header"><h1 id="title">Кабинет</h1><div id="header-controls"></div></header><div id="status"></div><div id="app"></div></main><nav id="nav"></nav><script>
+main{display:flex;flex-direction:column;min-height:calc(100dvh - 116px)}
+.app-footer{margin-top:auto;display:flex;justify-content:flex-end;align-items:baseline;gap:6px 16px;flex-wrap:wrap;padding:16px 0;color:var(--muted)}
+.finance-controls{display:flex;flex-wrap:wrap;gap:12px}.finance-controls label{flex:1;min-width:145px}
+.metrics-table{width:100%;margin:12px 0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.metrics-table th,.metrics-table td{padding:9px 5px;text-align:right;border-bottom:1px solid var(--line);font-size:clamp(.75rem,2.4vw,1rem)}
+.metrics-table th:first-child{text-align:left}.metrics-table td{font-weight:600;white-space:nowrap}
+.finance-legend{display:flex;gap:16px;flex-wrap:wrap;margin:16px 0}
+.finance-legend span:before{content:'';display:inline-block;width:12px;height:12px;margin-right:6px;background:#3575d4;border-radius:2px}
+.finance-legend span+span:before{background:#a077cf}
+.finance-chart-scroll{overflow:auto;margin:8px 0 16px}
+.finance-chart{display:flex;min-width:max-content;gap:4px;padding:4px}
+.finance-column{display:grid;grid-template-rows:180px auto;min-width:75px;text-align:center;gap:6px}
+.finance-bars{display:flex;align-items:end;justify-content:center;gap:4px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),var(--line) calc(25% - 1px) 25%)}
+.finance-bars i{width:21%;height:var(--height);background:#3575d4;border-radius:4px 4px 0 0}.finance-bars i+i{background:#a077cf}
+</style><main><header class="app-header"><div id="header-controls"></div></header><div id="status"></div><div id="app"></div><footer class="app-footer"><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer">Больше обо мне</a></footer></main><nav id="nav"></nav><script>
 const pendingSlot=slot=>slot?.status==='planned'||slot?.status==='rescheduled';
 function assignmentForm(slot){
  return `<article><h2>Завершить занятие</h2><form id="upload">
@@ -319,7 +333,7 @@ function templateView(template){
  ${template.filename?`<button onclick="downloadBankPdf()">Открыть ${esc(template.filename)}</button>`:'<p>Используются встроенные условия, если они есть в банке.</p>'}
  <form id="template-form" onsubmit="saveTemplate(event)">
  ${template.newMock?'<label>Название<input name="mock_title" maxlength="120" required></label>':''}
- ${mock?'<label>ZIP с пробником и файлами к заданиям<input type="file" name="archive" accept=".zip,application/zip"></label>':''}
+ ${mock?'<label>Файлы к заданиям (ZIP или RAR)<input type="file" name="archive" accept=".zip,.rar,application/zip,application/vnd.rar"></label>':''}
  <label>Новый PDF с условиями<input type="file" name="pdf" accept="application/pdf"></label>
  ${template.python?'<p>Ответы проверяет преподаватель.</p>':`<p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
  ${mock?'<p>Пробник можно сохранить как черновик. Для выдачи заполните все 27 ответов.</p>':''}
@@ -331,7 +345,7 @@ function templateView(template){
 }
 function templateAnswerRow(id='',value='',fixed=false){
  return `<div class="template-answer"><label>Номер<input name="key" value="${esc(id)}" required ${fixed?'readonly':''}></label>
- <label>Правильный ответ<textarea name="answer" rows="${value.includes('\n')?4:2}" ${fixed?'':'required'}>${esc(value)}</textarea></label>
+ <label>Правильный ответ<textarea name="answer" ${fixed&&id==='25'?'data-large-answer':''} rows="${fixed&&id==='25'?Math.max(12,value.split('\n').length+1):value.includes('\n')?4:2}" ${fixed?'':'required'}>${esc(value)}</textarea></label>
  ${fixed?'':'<button type="button" onclick="this.parentElement.remove()" aria-label="Удалить номер">×</button>'}</div>`;
 }
 function newMockTemplate(){
@@ -357,7 +371,7 @@ function pasteMockAnswers(){
  if(cells.length===28&&separator==='\t')cells.shift();
  if(quoted||cells.length!==27){err(Error('Скопируйте 27 ячеек с ответами по порядку'));return}
  status.textContent='';
- document.querySelectorAll('#template-answers [name=answer]').forEach((input,i)=>{input.value=cells[i]});
+ document.querySelectorAll('#template-answers [name=answer]').forEach((input,i)=>{input.value=cells[i];if(input.matches('[data-large-answer]'))input.rows=Math.max(12,cells[i].split('\n').length+1)});
 }
 function addTemplateRow(){
  const list=document.querySelector('#template-answers');
@@ -467,22 +481,23 @@ function pupilColor(id){
  const color=state.students.find(user=>user.id===id)?.color;
  return /^#[a-f0-9]{6}$/i.test(color)?color:'#5c7fce';
 }
+function lessonTotalsTable(slots){
+ const periods=[slots.filter(slot=>slot.status==='completed'),slots.filter(pendingSlot)];
+ const duration=value=>`${Math.floor(value/60)} ч ${value%60} мин`;
+ const rows=[
+  ['Ученики',items=>new Set(items.map(slot=>slot.student)).size],
+  ['Часы',items=>duration(items.reduce((sum,slot)=>sum+slot.duration,0))],
+  ['Финансы',items=>money(items.reduce((sum,slot)=>sum+slot.rate,0))]
+ ];
+ return `<table class="metrics-table"><thead><tr><th scope="col">Показатель</th><th scope="col">Проведено</th><th scope="col">Запланировано</th></tr></thead>
+  <tbody>${rows.map(([label,metric])=>`<tr><th scope="row">${label}</th>${periods.map(items=>`<td>${metric(items)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
 function weeklyOverview(pupils){
  const start=monday(localDate()),last=shiftDay(start,6);
  const ids=new Set(pupils.map(user=>user.id));
  const weekly=state.schedule.filter(slot=>ids.has(slot.student)&&slot.start.slice(0,10)>=start&&slot.start.slice(0,10)<=last);
- const completed=weekly.filter(slot=>slot.status==='completed');
- const scheduled=weekly.filter(pendingSlot);
- const minutes=slots=>slots.reduce((sum,slot)=>sum+slot.duration,0);
- const total=completed.reduce((sum,slot)=>sum+slot.rate,0);
- const active=new Set([...scheduled,...completed].map(slot=>slot.student)).size;
- const duration=value=>`${Math.floor(value/60)} ч ${value%60} мин`;
  return `<aside><article class="weekly-overview"><h2>Сводка за неделю</h2>
-  <p>${shortDate(start)}–${shortDate(last)} · ${weekText(start)}</p>
-  <dl><div><dt>Учеников на неделе</dt><dd>${active} из ${pupils.length}</dd></div>
-  <div><dt>Проведено</dt><dd>${duration(minutes(completed))}</dd></div>
-  <div><dt>Запланировано</dt><dd>${duration(minutes(scheduled))}</dd></div>
-  <div><dt>Начислено</dt><dd>${money(total)}</dd></div></dl></article></aside>`;
+  <p>${shortDate(start)}–${shortDate(last)} · ${weekText(start)}</p>${lessonTotalsTable(weekly)}</article></aside>`;
 }
 function showPupilStats(id){
  student=Number(id);page='pupil-progress';active=null;
@@ -862,7 +877,7 @@ function workView(lesson){
 
   <h2>${esc(lesson.title)}</h2>
   ${lesson.mock&&!lesson.submitted_at?`<p>Осталось <strong data-mock-end="${lesson.mock_ends_at}"></strong></p>`:`<p>${count(lesson)} из ${lesson.tasks.length} решено</p>`}
-  ${lesson.mock?`<button class="primary" onclick="downloadMock(${lesson.id})">Скачать все файлы ZIP</button>`:''}
+  ${lesson.mock&&lesson.files?.assignment?.length?`<button class="primary" onclick="downloadMock(${lesson.id})">Скачать все файлы ZIP</button>`:''}
   ${lessonPdfButtons(lesson)}
   ${nav}
   ${blank?lesson.tasks.map((item,index)=>field(lesson,item,index)).join(''):
@@ -1103,7 +1118,7 @@ async function load(draw=true){
  if(!state.admin){mode='student';if(page==='calendar')page='home'}
  if(previous!==state.timezone_offset){
   journalMonth=localDate().slice(0,7);academicYear=yearOf(localDate());
-  financeMonth=journalMonth;studentWeek=null;journalScroll=0;
+  studentWeek=null;journalScroll=0;
  }
  if(draw)render();
 }
@@ -1150,7 +1165,7 @@ function summary(lesson,teacher){
  ${!teacher&&lesson.pdf_conditions&&!lesson.tasks.length&&['detail','homework-detail'].includes(page)&&!lesson.python_tasks?.length?homeworkSlides(lesson):''}
  ${lesson.course==='python'&&lesson.has_homework?pythonHomework(lesson,teacher):!teacher&&lesson.has_homework&&!lesson.tasks.length?taskSubmission(lesson):''}</article>`;
 }
-let journalFilter='all',financeMonth='';
+let journalFilter='all';
 const dayNames=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
 function zonedNow(){
  return new Date(Date.now()+((state?.timezone_offset??0)+180)*60000).toISOString().slice(0,16);
@@ -1161,7 +1176,7 @@ function formatOffset(offset){
 }
 function zoneLabel(){return formatOffset(state?.timezone_offset??0)}
 function renderHeader(){
- document.querySelector('#title').textContent=mode==='teacher'?'Кабинет преподавателя':'Кабинет ученика';
+ document.querySelector('#release-info').textContent=`Версия ${state.version} · Обновлено ${state.updated_at.split('-').reverse().join('.')}`;
  const control=document.querySelector('#header-controls');
  control.innerHTML=`<button id="theme-toggle" class="theme-toggle" onclick="toggleTheme(this)"></button>
  <details id="preferences"><summary aria-label="Часовой пояс и настройки">${esc(zoneLabel())}</summary>
@@ -1186,18 +1201,59 @@ async function saveTimezone(event){
  const form=event.currentTarget,offset=Number(new FormData(form).get('offset'));
  await savePupilChange('timezone',{offset},form.querySelector('button'));
 }
-let financeIncludeTests=true;
+let financeIncludeTests=true,financePeriod=null,financeGrouping='week';
+function setFinancePeriod(input){
+ financePeriod={...Object.fromEntries(new FormData(input.form))};
+ render();
+}
 function financeView(){
+ const today=localDate();
+ const {from,to}=financePeriod||{from:today.slice(0,7)+'-01',to:today.slice(0,7)+'-'+String(new Date(Date.UTC(+today.slice(0,4),+today.slice(5,7),0)).getUTCDate()).padStart(2,'0')};
+ const controls=`<form class="finance-controls" onsubmit="return false">
+  <label>С даты<input name="from" type="date" value="${esc(from)}" onchange="setFinancePeriod(this)"></label>
+  <label>По дату<input name="to" type="date" value="${esc(to)}" onchange="setFinancePeriod(this)"></label>
+  <label>Группировка<select onchange="financeGrouping=this.value;render()">
+   ${[['day','По дням'],['week','По неделям'],['month','По месяцам']].map(([key,title])=>`<option value="${key}" ${key===financeGrouping?'selected':''}>${title}</option>`).join('')}
+  </select></label></form>
+  <label class="finance-tests"><input type="checkbox" ${financeIncludeTests?'checked':''} onchange="financeIncludeTests=this.checked;render()"> Учитывать тестовых учеников</label>`;
+ if(!from||!to||from>to)return `<article><h2>Финансы</h2>${controls}<p role="status">Укажите начало и конец периода по порядку.</p></article>`;
  const profiles=new Map(state.students.map(user=>[user.id,user]));
- const slots=state.schedule.filter(slot=>slot.status==='completed'&&slot.start.startsWith(financeMonth)&&
-   (financeIncludeTests||!profiles.get(slot.student)?.test));
- const totals=new Map();
- for(const slot of slots)totals.set(slot.student,(totals.get(slot.student)||0)+slot.rate);
- return `<article><h2>Начислено за проведённые уроки</h2>
-  <label>Месяц<input type="month" value="${financeMonth}" onchange="financeMonth=this.value;render()"></label>
-  <label class="finance-tests"><input type="checkbox" ${financeIncludeTests?'checked':''} onchange="financeIncludeTests=this.checked;render()"> Учитывать тестовых учеников</label>
-  <h2>${money(slots.reduce((sum,slot)=>sum+slot.rate,0))}</h2><p>Проведено уроков: ${slots.length}</p>
-  ${[...totals].map(([id,total])=>`<p>${esc(name(id))}${profiles.get(id)?.test?' · тестовый':''} · ${money(total)}</p>`).join('')}</article>`;
+ const slots=state.schedule.filter(slot=>slot.start.slice(0,10)>=from&&slot.start.slice(0,10)<=to&&
+   (slot.status==='completed'||pendingSlot(slot))&&(financeIncludeTests||!profiles.get(slot.student)?.test));
+ const startOf=date=>financeGrouping==='month'?date.slice(0,7)+'-01':financeGrouping==='week'?monday(date):date;
+ const nextOf=date=>financeGrouping==='month'?shiftDay(date,32).slice(0,7)+'-01':shiftDay(date,financeGrouping==='week'?7:1);
+ const buckets=new Map();
+ let period=startOf(from);
+ for(;period<=to&&buckets.size<731;period=nextOf(period))buckets.set(period,{done:0,planned:0});
+ if(period<=to)return `<article><h2>Финансы</h2>${controls}<p role="status">Выберите более крупную группировку или сократите период.</p></article>`;
+ for(const slot of slots){
+  const bucket=buckets.get(startOf(slot.start.slice(0,10)));
+  bucket[slot.status==='completed'?'done':'planned']+=slot.rate;
+ }
+ const max=Math.max(1,...[...buckets.values()].flatMap(bucket=>[bucket.done,bucket.planned]));
+ const byPupil=new Map();
+ for(const slot of slots){
+  if(!byPupil.has(slot.student))byPupil.set(slot.student,{done:0,planned:0});
+  byPupil.get(slot.student)[slot.status==='completed'?'done':'planned']+=slot.rate;
+ }
+ const label=date=>financeGrouping==='month'?date.slice(5,7)+'.'+date.slice(0,4):
+  financeGrouping==='week'?shortDate(date<from?from:date)+'–'+shortDate(shiftDay(date,6)>to?to:shiftDay(date,6)):shortDate(date);
+ return `<article><h2>Финансы</h2>${controls}
+  ${lessonTotalsTable(slots)}
+  <div class="finance-legend"><span>Проведено</span><span>Запланировано</span></div>
+  <div class="finance-chart-scroll" tabindex="0" aria-label="График начислений">
+   <div class="finance-chart">${[...buckets].map(([date,{done,planned}])=>{
+    const description=`${label(date)} · проведено ${money(done)} · запланировано ${money(planned)}`;
+    return `<div class="finance-column" tabindex="0" aria-label="${esc(description)}" title="${esc(description)}">
+     <div class="finance-bars"><i style="--height:${done/max*100}%"></i><i style="--height:${planned/max*100}%"></i></div>
+     <small>${label(date)}</small></div>`;
+   }).join('')}</div>
+  </div>
+  <details><summary>Суммы по периодам</summary><table class="metrics-table"><thead><tr><th>Период</th><th>Проведено</th><th>Запланировано</th></tr></thead>
+  <tbody>${[...buckets].map(([date,{done,planned}])=>`<tr><th scope="row">${label(date)}</th><td>${money(done)}</td><td>${money(planned)}</td></tr>`).join('')}</tbody></table></details>
+  ${byPupil.size?`<details><summary>Суммы по ученикам</summary><table class="metrics-table"><thead><tr><th>Ученик</th><th>Проведено</th><th>Запланировано</th></tr></thead>
+  <tbody>${[...byPupil].sort(([a],[b])=>name(a).localeCompare(name(b),'ru')).map(([id,{done,planned}])=>
+   `<tr><th scope="row">${esc(name(id))}${profiles.get(id)?.test?' · тестовый':''}</th><td>${money(done)}</td><td>${money(planned)}</td></tr>`).join('')}</tbody></table></details>`:''}</article>`;
 }
 const localDate=()=>zonedNow().slice(0,10);
 const isoDay=date=>date.toISOString().slice(0,10);
