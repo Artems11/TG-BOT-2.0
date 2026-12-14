@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><title>Учебная платформа</title><meta name="viewport" content="width=device-width,initial-scale=1"><script>document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"</script><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Просто Инфа</title><link rel="icon" type="image/png" sizes="128x128" href="/static/favicon.png"><meta name="viewport" content="width=device-width,initial-scale=1"><script>document.documentElement.dataset.theme=localStorage.getItem("theme")||"light"</script><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
 *{box-sizing:border-box}body{margin:0;background:#101522;color:#edf1fa;font:16px system-ui;padding:20px 16px 100px}main{max-width:1250px;margin:auto}h1{font-size:27px;margin:12px 0}small,p{color:#a7b3c9}article{background:#1b2334;border:1px solid #303b51;border-radius:18px;padding:16px;margin:12px 0}button,input,select,textarea{font:inherit;border-radius:11px;padding:12px;border:1px solid #39465f;color:inherit;background:#252f44;max-width:100%}input,select,textarea{width:100%;margin:5px 0 12px}button{cursor:pointer;margin:4px 4px 4px 0}button.primary{background:#6259dc;border:0}img{width:100%;border-radius:8px;background:white}nav{position:fixed;bottom:0;left:0;right:0;background:#192133;padding:12px;text-align:center}label{font-size:14px;color:#b9c4da}.ok{color:#71e5aa}.bad{color:#ff9292}progress{width:100%;accent-color:#7d72f3}a{color:#a8b7ff}input{min-width:0;resize:none}.right{background:#16382c;border-color:#22c55e}.wrong{background:#40252e;border-color:#ef4444}nav{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:8px}nav button{font-size:13px;padding:8px;margin:0}body{padding-bottom:140px}.numbers button{min-width:38px}.slot{display:block;width:100%;text-align:left}  .journal{overflow:auto;max-height:65vh}.journal table{border-collapse:separate;border-spacing:3px;min-width:100%;font-size:13px}.journal td,.journal th{min-width:140px;padding:8px;background:#252f44;vertical-align:top}.journal th:first-child,.journal td:first-child{position:sticky;left:0;z-index:1;min-width:150px;background:#303b51}.journal th{position:sticky;top:0;z-index:2}.journal button{width:100%;text-align:left;font-size:13px;padding:8px}.journal .completed{background:#164333}.journal .cancelled{background:#4b252d}.journal .planned{background:#252f44}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.toolbar>*{width:auto}.metrics{display:flex;flex-wrap:wrap;gap:12px}.metrics article{flex:1;min-width:150px}@media(min-width:900px){body{padding:24px 32px 100px}nav button{font-size:15px}} body{background:#f4f6f5;color:#182b24}main{max-width:1520px}article{background:white;border-color:#dbe4df;border-radius:12px}small,p,label{color:#50635a}
 button,input,select,textarea{background:#fff;border-color:#cddbd3;border-radius:7px}button:hover{border-color:#3b8565}button.primary{background:#176447;color:white}.ok{color:#176447}.bad{color:#a12739}.right{background:#e3f5e9}.wrong{background:#fce7eb}a{color:#176447}
 nav{z-index:5;background:#fff;border-top:1px solid #dbe4df}nav button{padding:9px 13px}#status:not(:empty){padding:8px 0}
@@ -239,6 +239,15 @@ main{display:flex;flex-direction:column;min-height:calc(100dvh - 116px)}
 .numbers.mock-numbers{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;max-width:560px}
 .numbers.mock-numbers button{width:100%;min-width:0;margin:0;padding:8px 0;min-height:38px}
 .journal .journal-day-date{text-align:center}
+#nav button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:37px}
+#nav svg{width:17px;height:17px;flex-shrink:0}
+.mock-card h3,.mock-card p{margin:4px 0}
+.mock-card{justify-content:space-between}
+.mock-template-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mock-template-grid .template-answer{display:block;min-width:0}
+.mock-template-grid .mock-answer-wide{grid-column:1/-1}
+@media(max-width:850px){.mock-template-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){#nav button{font-size:12px;padding:5px 7px;gap:4px}#nav svg{width:15px;height:15px}}
 </style><main><div id="status"></div><div id="app"></div><footer class="app-footer"><div id="header-controls"></div><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer">Больше обо мне</a></footer></main><nav id="nav"></nav><script>
 const pendingSlot=slot=>slot?.status==='planned'||slot?.status==='rescheduled';
 function assignmentForm(slot){
@@ -299,13 +308,24 @@ function progressView(teacher=false){
  }).join('')}</div></article>`;
 }
 function activeHomework(){
- const open=state.lessons.filter(lesson=>lesson.has_homework&&!lesson.submitted_at&&
+ const open=state.lessons.filter(lesson=>!lesson.mock&&lesson.has_homework&&!lesson.submitted_at&&
   (lesson.course==='python'? !pythonDone(lesson):lesson.tasks.length?count(lesson)<lesson.tasks.length:!lesson.files?.submission?.length&&!!(lesson.homework_filename||lesson.filename||lesson.files?.assignment)));
  open.sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||b.id-a.id);
  return `<article><h2>Текущая домашка</h2>${open.length?open.map(lesson=>`<section class="homework-debt ${newHomework(lesson)?'is-new':''}">
  <strong>${esc(lesson.title)}</strong>${newHomework(lesson)?'<span class="homework-new">Новая домашка</span>':''}<small>${deadlineStatus(lesson)}${lesson.tasks.length?` · Решено ${count(lesson)}/${lesson.tasks.length}`:''}</small>
  <button onclick="openStudentHomework(${lesson.id})">${lesson.tasks.length?'Открыть задания':'Открыть домашку'}</button>
  </section>`).join(''):'<p>Невыполненных заданий нет.</p>'}</article>`;
+}
+function studentMocks(){
+ const mocks=state.lessons.filter(lesson=>lesson.mock)
+  .sort((a,b)=>Boolean(a.submitted_at)-Boolean(b.submitted_at)||b.id-a.id);
+ return `<article><h2>Пробники</h2>
+  ${mocks.length?mocks.map(lesson=>`<section class="homework-debt mock-card">
+   <div><h3>${esc(lesson.title.replace(/^Пробник · /,''))}</h3>
+   ${lesson.submitted_at?mockResult(lesson):lesson.mock_ends_at?'<p>Пробник начат</p>':`<p>${deadlineStatus(lesson)}</p>`}</div>
+   <button onclick="openWork(${lesson.id})">${lesson.submitted_at?'Результат':lesson.mock_ends_at?'Продолжить':'Открыть пробник'}</button>
+  </section>`).join(''):'<p>Выданных пробников пока нет.</p>'}
+ </article>`;
 }
 let activeHomeworkDetail=null;
 function openStudentHomework(id){
@@ -343,13 +363,14 @@ function templateView(template){
  ${mock?'<p>Пробник можно сохранить как черновик. Для выдачи заполните все 27 ответов.</p>':''}
  ${mock?`<label>Вставить строку из листа «Пробники»<textarea id="mock-answer-paste" rows="3"></textarea></label>
  <button type="button" onclick="pasteMockAnswers()">Заполнить ответы</button>`:''}
- <div id="template-answers">${answers.map(([id,value])=>templateAnswerRow(id,value,mock)).join('')}</div>
+ <div id="template-answers" class="${mock?'mock-template-grid':''}">${answers.map(([id,value])=>templateAnswerRow(id,value,mock)).join('')}</div>
  ${mock?'':'<button type="button" onclick="addTemplateRow()">+ Номер</button>'}`}
  ${mock?'':'<button class="primary">Сохранить шаблон</button>'}</form></section>`;
 }
 function templateAnswerRow(id='',value='',fixed=false){
- return `<div class="template-answer"><label>Номер<input name="key" value="${esc(id)}" required ${fixed?'readonly':''}></label>
- <label>Правильный ответ<textarea name="answer" ${fixed&&id==='25'?'data-large-answer':''} rows="${fixed&&id==='25'?Math.max(12,value.split('\n').length+1):value.includes('\n')?4:2}" ${fixed?'':'required'}>${esc(value)}</textarea></label>
+ return `<div class="template-answer ${fixed&&id==='25'?'mock-answer-wide':''}">
+ ${fixed?`<input type="hidden" name="key" value="${esc(id)}">`:`<label>Номер<input name="key" value="${esc(id)}" required></label>`}
+ <label>${fixed?`№ ${esc(id)}`:'Правильный ответ'}<textarea name="answer" ${fixed&&id==='25'?'data-large-answer':''} rows="${fixed&&id==='25'?Math.max(12,value.split('\n').length+1):value.includes('\n')?4:2}" ${fixed?'':'required'}>${esc(value)}</textarea></label>
  ${fixed?'':'<button type="button" onclick="this.parentElement.remove()" aria-label="Удалить номер">×</button>'}</div>`;
 }
 function newMockTemplate(){
@@ -615,6 +636,7 @@ async function issueMock(event){
  });
 }
 function bankView(){
+ if(bankTemplate?.newMock)return `<article><button onclick="bankTemplate=null;render()">Отменить</button>${templateView(bankTemplate)}</article>`;
  const task=bankData?.tasks.find(item=>item.id===bankTask);
  const keys=bankData?.python?bankData.python_tasks:bankData?.tasks.map(item=>item.id);
  const view={id:0,topic:bankTopic,has_homework:true,tasks:bankData?.tasks||[],title:bankTopic};
@@ -1146,8 +1168,34 @@ function topics(value,empty='Без автопроверки / только PDF'
  return `<option value="">${esc(empty)}</option>`+
   choices.map(topic=>`<option value="${esc(topic)}" ${topic===value?'selected':''}>${esc(topicLabel(topic))}</option>`).join('');
 }
-function navButton(p,t){return `<button class="${page===p?'primary':''}" onclick="go('${p}')">${t}</button>`}
-function render(){syncCabinetHistory();renderFooter();document.querySelector('#nav').innerHTML=(mode==='teacher'?navButton('calendar','Журнал')+navButton('finance','Финансы')+navButton('students','Ученики')+navButton('history','Архив и ответы')+`<button class="${page==='bank'?'primary':''}" onclick="openBank()">Банк ДЗ</button>`:navButton('home','Расписание')+navButton('materials','Архив')+navButton('progress','Прогресс'))+(state.admin?'<button onclick="switchMode()">Сменить роль</button>':'')+(!tg.initData?'<button onclick="api(\'logout\',{}).then(()=>location.reload())">Выйти</button>':'');let html='';
+const navIcons={
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+ finance:'<path d="M7 20V4h7a4 4 0 0 1 0 8H5m0 4h11"/>',
+ students:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m1-16a3 3 0 0 1 0 6m5 10v-2a6 6 0 0 0-3-5"/>',
+ archive:'<path d="M4 8v12h16V8M9 12h6"/><rect x="2" y="4" width="20" height="4" rx="1"/>',
+ bank:'<path d="M12 6v14M3 4h4a5 5 0 0 1 5 4 5 5 0 0 1 5-4h4v14h-4a5 5 0 0 0-5 3 5 5 0 0 0-5-3H3z"/>',
+ mocks:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2m6 2V2m-6 10 2 2 4-4"/>',
+ progress:'<path d="M4 20h16M6 17v-4m6 4V9m6 8V5"/>',
+ switch:'<path d="M3 8h17m-4-4 4 4-4 4m5 4H4m4-4-4 4 4 4"/>',
+ logout:'<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>'
+};
+function menuButton(label,icon,action,selected=false){
+ return `<button ${selected?'class="primary" aria-current="page"':''} onclick="${action}">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${navIcons[icon]}</svg><span>${label}</span></button>`;
+}
+function navButton(p,t,icon=p){return menuButton(t,icon,`go('${p}')`,page===p)}
+function renderMenu(){
+ const current=state.lessons.find(lesson=>lesson.id===active);
+ const teacher=navButton('calendar','Журнал')+navButton('finance','Финансы')+navButton('students','Ученики')+
+  navButton('history','Архив и ответы','archive')+menuButton('Банк ДЗ','bank','openBank()',page==='bank');
+ const pupil=navButton('home','Расписание','calendar')+
+  menuButton('Пробники','mocks',"go('mocks')",page==='mocks'||page==='work'&&current?.mock)+
+  navButton('materials','Архив','archive')+navButton('progress','Прогресс');
+ document.querySelector('#nav').innerHTML=(mode==='teacher'?teacher:pupil)+
+  (state.admin?menuButton('Сменить роль','switch','switchMode()'):'')+
+  (!tg.initData?menuButton('Выйти','logout',"api('logout',{}).then(()=>location.reload())"):'');
+}
+function render(){syncCabinetHistory();renderFooter();renderMenu();let html='';
 if(mode==='teacher'){
  if(page==='calendar')html=calendar();if(page==='finance')html=financeView();if(page==='students')html=studentsView();
  if(page==='assign')html=assignmentForm(selectedSchedule);
@@ -1156,7 +1204,7 @@ if(mode==='teacher'){
  const lesson=state.lessons.find(item=>item.id===active);
  if(lesson?.tasks.length)html=workView(lesson);
 }
-else if(page==='home')html=studentSchedule();else if(page==='materials')html=archiveView(false);else if(page==='detail')html=studentDetail();else if(page==='progress')html=progressView();else if(page==='homework-detail')html=homeworkDetail();
+else if(page==='home')html=studentSchedule();else if(page==='mocks')html=studentMocks();else if(page==='materials')html=archiveView(false);else if(page==='detail')html=studentDetail();else if(page==='progress')html=progressView();else if(page==='homework-detail')html=homeworkDetail();
 if(mode==='teacher'&&page==='history')html=archiveView(true);
 if(mode==='teacher'&&page==='pupil-progress')html=progressView(true);
 if(mode==='teacher'&&page==='bank')html=bankView();
@@ -1552,7 +1600,7 @@ async function downloadHomework(id,kind,file,button){
 }
 function studentDetail(){let s=state.schedule.find(s=>s.id===detailId);if(!s)return '';let l=state.lessons.find(l=>l.id===s.lesson);return `<article><h2>${esc(s.title)}</h2><p>${esc(formatStart(s.start))} · ${statusLabel(s.status)}</p>${s.rescheduled_from?`<p>Изначально: ${esc(formatStart(s.rescheduled_from))}</p>`:''}${l?`<p>${deadlineStatus(l)}</p>${summary(l,false)}`:''}</article>`}
 function archiveView(teacher){
- const lessons=state.lessons.filter(lesson=>lesson.title.toLowerCase().includes(archiveSearch.toLowerCase()))
+ const lessons=state.lessons.filter(lesson=>(teacher||!lesson.mock)&&lesson.title.toLowerCase().includes(archiveSearch.toLowerCase()))
   .sort((a,b)=>archiveSort==='az'?a.title.localeCompare(b.title,'ru',{numeric:true}):archiveSort==='old'?a.id-b.id:b.id-a.id);
  const pupils=state.students.filter(profile=>!state.admin_ids.includes(profile.id));
  return `<article><h2>${teacher?'Архив и ответы':'Архив'}</h2>
