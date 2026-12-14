@@ -80,8 +80,8 @@ db.execute('CREATE TABLE IF NOT EXISTS python_submissions(lesson INTEGER PRIMARY
 db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(correction_of) WHERE correction_of IS NOT NULL')
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
-BUILD='0.5.4'
-UPDATED_AT='2026-12-13'
+BUILD='0.5.5'
+UPDATED_AT='2026-12-14'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -526,21 +526,21 @@ async def get_templates(r):
   for topic in homework_topics() for template in [template_record(topic)]
  })
 
-def rar_entries(data):
- try:
-  from libarchive import memory_reader
-  from libarchive.exception import ArchiveError
- except (ImportError,OSError,AttributeError) as error:
-  logging.getLogger(__name__).warning('RAR reader unavailable (%s)',type(error).__name__)
-  raise web.HTTPServiceUnavailable(text='На сервере недоступна распаковка RAR. Используйте ZIP или сборку с libarchive.') from error
- try:
-  with memory_reader(data) as archive:
-   for item in archive:
-    if item.isdir:continue
-    if not item.isreg:raise ValueError()
-    yield item.pathname,item.size,item.get_blocks()
- except ArchiveError as error:
-  raise ValueError('Не удалось прочитать RAR') from error
+def mock_material_name(name):
+ stem,suffix=os.path.splitext(name)
+ if not stem.isascii() and not re.search(r'[А-Яа-яЁё]',stem):
+  try:decoded=stem.encode('cp437').decode('cp866')
+  except UnicodeError:return name
+  if re.search(r'[А-Яа-яЁё]{2,}',decoded) and re.fullmatch(r'[А-Яа-яЁё0-9 _().–—-]+',decoded):
+   return decoded+suffix
+ return name
+
+def mock_material_task(name):
+ stem=Path(name).stem
+ match=re.match(r'(?:задание\s*|№\s*)?([1-9][0-9]?)(?=$|[ ._()–—-])',stem,re.I)
+ if match and match[1] in MOCK_NUMBERS:return match[1]
+ if stem.casefold()=='остров сокровищ':return '10'
+ return None
 
 def zip_entries(data):
  with ZipFile(BytesIO(data)) as archive:
@@ -558,12 +558,10 @@ def mock_archive(field):
   pdf=None
   materials=[]
   total=0
-  if data.startswith(b'Rar!\x1a\x07'):entries=rar_entries(data)
-  else:entries=zip_entries(data)
-  with closing(entries):
+  with closing(zip_entries(data)) as entries:
    for index,(path,size,blocks) in enumerate(entries):
     if path.startswith('__MACOSX/'):continue
-    name=Path(path.replace(chr(92),'/')).name
+    name=mock_material_name(Path(path.replace(chr(92),'/')).name)
     if index>=28 or not name or not name.isprintable() or len(name)>180:raise ValueError()
     ext=Path(name).suffix.lower()
     maximum=19*1024**2 if ext=='.pdf' else MAX_HOMEWORK_FILE
@@ -583,7 +581,7 @@ def mock_archive(field):
   if not (pdf or materials):raise ValueError()
   return pdf,materials
  except (BadZipFile,RuntimeError,ValueError,NotImplementedError,EOFError,OSError) as error:
-  raise web.HTTPBadRequest(text='Загрузите читаемый ZIP или RAR с файлами к заданиям, до 25 МБ после распаковки') from error
+  raise web.HTTPBadRequest(text='Загрузите читаемый ZIP с файлами к заданиям, до 25 МБ после распаковки') from error
 
 async def update_template(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
@@ -669,10 +667,14 @@ def local_pdf_response(localfile,filename):
   'Content-Disposition':content_disposition_header('attachment',filename=filename),
  })
 
-def attachment_groups(lid):
+def attachment_groups(lid, mock=False):
  groups={}
  for item in rows('SELECT id,kind,filename FROM homework_attachments WHERE lesson=? ORDER BY id',lid):
-  groups.setdefault(item['kind'],[]).append({'id':item['id'],'name':item['filename']})
+  file={'id':item['id'],'name':item['filename']}
+  if mock and item['kind']=='assignment':
+   file['name']=mock_material_name(file['name'])
+   file['task']=mock_material_task(file['name'])
+  groups.setdefault(item['kind'],[]).append(file)
  return groups
 
 def attempt_summary(lid):
@@ -793,7 +795,7 @@ async def state(r):
    l['python_answers']={item['task']:item['code'] for item in rows('SELECT task,code FROM python_task_submissions WHERE lesson=?',l['id'])}
 
   del l['homework_localfile'],l['localfile']
-  l['files']=attachment_groups(l['id'])
+  l['files']=attachment_groups(l['id'],l['mock'])
   l['drafts']={x['task']:x['answer'] for x in rows('SELECT task,answer FROM drafts WHERE lesson=?',l['id'])}
   l['tasks']=public_tasks(l)
   l['attempt_stats']=attempt_summary(l['id'])
@@ -812,9 +814,8 @@ async def state(r):
  schedule_rows=rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course,lesson_topic,rescheduled_from FROM schedule WHERE student=? ORDER BY start',s)
  zone=time_zone(s if r.query.get('preview')=='1' else u)
  if zone!=MSK:
-  for lesson in ls:
-   if lesson['deadline']:lesson['deadline']=local_time(lesson['deadline'],zone).isoformat(timespec='minutes')
   for slot in schedule_rows:
+   slot['start_msk']=slot['start']
    slot['instant']=datetime.fromisoformat(slot['start']).replace(tzinfo=MSK).isoformat()
    slot['start']=local_time(slot['start'],zone).isoformat(timespec='minutes')
    if slot['rescheduled_from']:slot['rescheduled_from']=local_time(slot['rescheduled_from'],zone).isoformat(timespec='minutes')
@@ -854,7 +855,7 @@ async def upload_inner(r):
   if issued and form.get('deadline') and 'deadline_days' not in form:
    local_deadline=datetime.fromisoformat(form['deadline'])
    if local_deadline.tzinfo:raise ValueError()
-   deadline=iso_time(moscow_time(local_deadline,time_zone(u)))
+   deadline=iso_time(local_deadline)
  except ValueError:raise web.HTTPBadRequest(text='Укажите срок от 1 до 365 дней')
  filename=f.filename if content else ''; localfile=''; fileid=''
  is_mock=topic.startswith(MOCK_PREFIX)
@@ -1276,7 +1277,7 @@ async def download_mock(r):
  if uid not in ADMINS and not lesson['mock_ends_at']:
   raise web.HTTPForbidden(text='Сначала начните пробник')
  _,filename=homework_source(lesson)
- materials=[(item['filename'],item['content']) for item in rows(
+ materials=[(mock_material_name(item['filename']),item['content']) for item in rows(
   "SELECT filename,content FROM homework_attachments WHERE lesson=? AND kind='assignment' ORDER BY id",lid)]
  if not materials:raise web.HTTPNotFound(text='У этого пробника нет дополнительных файлов')
  content=await asyncio.to_thread(build_mock_download,materials)
@@ -1291,14 +1292,15 @@ async def download_homework_file(r):
  except ValueError:raise web.HTTPBadRequest()
  try:file_id=int(r.query['file']) if 'file' in r.query else None
  except ValueError:raise web.HTTPBadRequest()
- matches=rows("""SELECT hf.filename,hf.content FROM homework_attachments hf
+ matches=rows("""SELECT hf.filename,hf.content,l.topic FROM homework_attachments hf
  JOIN lessons l ON l.id=hf.lesson WHERE l.id=? AND hf.kind=? AND l.student=?
  AND (? IS NULL OR hf.id=?) AND (? OR l.topic NOT LIKE ? OR l.mock_ends_at IS NOT NULL)
  ORDER BY hf.id""",lid,r.query.get('kind'),st,file_id,file_id,uid in ADMINS,MOCK_PREFIX+'%')
  if not matches:raise web.HTTPNotFound(text='Файл не найден')
  item=matches[0]
+ filename=mock_material_name(item['filename']) if item['topic'].startswith(MOCK_PREFIX) and r.query.get('kind')=='assignment' else item['filename']
  return web.Response(body=item['content'],content_type='application/octet-stream',
-  headers={'Content-Disposition':content_disposition_header('attachment',filename=item['filename']),
+  headers={'Content-Disposition':content_disposition_header('attachment',filename=filename),
            'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'})
 
 async def unschedule_student(r):

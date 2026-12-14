@@ -1,13 +1,8 @@
 FROM python:3.11-slim-bookworm
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libarchive13 \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
-    && python -c "from libarchive import memory_reader"
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY bot.py homework_pdf.py bank.json index.html ./
 COPY static ./static

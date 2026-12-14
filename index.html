@@ -102,15 +102,13 @@ progress,input[type=range]{accent-color:var(--accent)}
 .task-submission{margin:10px 0}
 .task-material{margin:8px 0}.task-material a{display:inline-block;padding:8px 12px;border:1px solid var(--line);border-radius:7px}.task-material a:hover{border-color:var(--focus)}
 .task-question{white-space:pre-line;max-width:65ch;color:var(--text);line-height:1.55}
-.app-header{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:0 0 16px}
-
 #header-controls{display:flex;align-items:center;gap:8px;flex-shrink:0}
-.theme-toggle,#preferences>summary{display:grid;place-items:center;min-height:38px;min-width:40px;padding:5px 9px;margin:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);cursor:pointer}
+.theme-toggle,#preferences>summary{display:grid;place-items:center;min-height:31px;min-width:33px;padding:3px 7px;margin:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);cursor:pointer}
 .theme-toggle{font-size:21px;line-height:1}
 #preferences{position:relative}
 #preferences>summary{list-style:none;font-size:13px;font-weight:650}
 #preferences>summary::-webkit-details-marker{display:none}
-#preferences .preferences-panel{position:absolute;top:calc(100% + 6px);right:0;width:min(320px,calc(100vw - 24px));padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 8px 26px #07152a33;z-index:10}
+#preferences .preferences-panel{position:absolute;bottom:calc(100% + 6px);right:0;width:min(320px,calc(100vw - 24px));padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 8px 26px #07152a33;z-index:10}
 .preferences-panel select,.preferences-panel input{padding:7px;min-width:0}
 .preferences-panel button{padding:7px 10px}
 .teacher-options{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
@@ -236,7 +234,12 @@ main{display:flex;flex-direction:column;min-height:calc(100dvh - 116px)}
 .finance-column{display:grid;grid-template-rows:180px auto;min-width:75px;text-align:center;gap:6px}
 .finance-bars{display:flex;align-items:end;justify-content:center;gap:4px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),var(--line) calc(25% - 1px) 25%)}
 .finance-bars i{width:21%;height:var(--height);background:#3575d4;border-radius:4px 4px 0 0}.finance-bars i+i{background:#a077cf}
-</style><main><header class="app-header"><div id="header-controls"></div></header><div id="status"></div><div id="app"></div><footer class="app-footer"><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer">Больше обо мне</a></footer></main><nav id="nav"></nav><script>
+.template-save{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0;background:var(--surface);border-bottom:1px solid var(--line);margin-bottom:12px}
+.template-save [data-template-error]{color:var(--error)}
+.numbers.mock-numbers{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;max-width:560px}
+.numbers.mock-numbers button{width:100%;min-width:0;margin:0;padding:8px 0;min-height:38px}
+.journal .journal-day-date{text-align:center}
+</style><main><div id="status"></div><div id="app"></div><footer class="app-footer"><div id="header-controls"></div><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer">Больше обо мне</a></footer></main><nav id="nav"></nav><script>
 const pendingSlot=slot=>slot?.status==='planned'||slot?.status==='rescheduled';
 function assignmentForm(slot){
  return `<article><h2>Завершить занятие</h2><form id="upload">
@@ -332,8 +335,9 @@ function templateView(template){
  <p>Новые выдачи получат этот PDF и эти ответы. Открытые ранее домашки сохранят свою версию.</p>
  ${template.filename?`<button onclick="downloadBankPdf()">Открыть ${esc(template.filename)}</button>`:'<p>Используются встроенные условия, если они есть в банке.</p>'}
  <form id="template-form" onsubmit="saveTemplate(event)">
+ ${mock?'<div class="template-save"><button class="primary">Сохранить шаблон</button><span data-template-error role="status"></span></div>':''}
  ${template.newMock?'<label>Название<input name="mock_title" maxlength="120" required></label>':''}
- ${mock?'<label>Файлы к заданиям (ZIP или RAR)<input type="file" name="archive" accept=".zip,.rar,application/zip,application/vnd.rar"></label>':''}
+ ${mock?'<label>Файлы к заданиям (ZIP)<input type="file" name="archive" accept=".zip,application/zip"></label>':''}
  <label>Новый PDF с условиями<input type="file" name="pdf" accept="application/pdf"></label>
  ${template.python?'<p>Ответы проверяет преподаватель.</p>':`<p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
  ${mock?'<p>Пробник можно сохранить как черновик. Для выдачи заполните все 27 ответов.</p>':''}
@@ -341,7 +345,7 @@ function templateView(template){
  <button type="button" onclick="pasteMockAnswers()">Заполнить ответы</button>`:''}
  <div id="template-answers">${answers.map(([id,value])=>templateAnswerRow(id,value,mock)).join('')}</div>
  ${mock?'':'<button type="button" onclick="addTemplateRow()">+ Номер</button>'}`}
- <button class="primary">Сохранить шаблон</button></form></section>`;
+ ${mock?'':'<button class="primary">Сохранить шаблон</button>'}</form></section>`;
 }
 function templateAnswerRow(id='',value='',fixed=false){
  return `<div class="template-answer"><label>Номер<input name="key" value="${esc(id)}" required ${fixed?'readonly':''}></label>
@@ -392,13 +396,15 @@ async function saveTemplate(event){
  data.set('topic',creating?data.get('mock_title'):topic);data.set('answers',JSON.stringify(answers));
  if(creating)data.set('new_mock','1');
  data.delete('key');data.delete('answer');
- const button=form.querySelector('button.primary');button.disabled=true;
+ const button=form.querySelector('button.primary'), message=form.querySelector('[data-template-error]');
+ if(message)message.textContent='';
+ button.disabled=true;
  try{
   const saved=await api('templates',data);
   if(creating||topic.startsWith('Пробник · '))await load(false);
   if(page==='bank'&&bankTopic===topic)await selectBankTopic(saved.topic||topic);
   status.className='ok';status.textContent='Шаблон сохранён для будущих выдач';
- }catch(error){err(error);button.disabled=false}
+ }catch(error){err(error);if(message)message.textContent=error.message;button.disabled=false}
 }
 function downloadBankPdf(){
  const filename=bankTemplate?.filename||bankData?.filename;
@@ -855,7 +861,7 @@ async function startMock(id,button){
 }
 function workView(lesson){
  if(lesson.mock&&!lesson.mock_ends_at&&!lesson.submitted_at)return `<article><h2>${esc(lesson.title)}</h2>
-  <p>27 заданий · 3 часа 55 минут. Когда время истечёт, кабинет проверит сохранённые ответы.</p>
+  <p>27 заданий · 3 часа 55 минут. По истечении времени сохранённые ответы отправятся на автоматическую проверку.</p>
   <button class="primary" onclick="startMock(${lesson.id},this)">Начать пробник</button></article>`;
  const blank=idx<0;
  const task=lesson.tasks[idx]||lesson.tasks[0];
@@ -894,7 +900,7 @@ function workView(lesson){
  </article>`;
 }
 function questionNavigation(lesson,blank){
- return `<div class="numbers" aria-label="Номера заданий">${lesson.tasks.map((task,index)=>{
+ return `<div class="numbers ${lesson.mock?'mock-numbers':''}" aria-label="Номера заданий">${lesson.tasks.map((task,index)=>{
   const mark=answerMark(lesson,task);
   return `<button title="${markTitle(mark)}" aria-current="${(blank?blankFocus:idx)===index}" data-work-index="${index}" aria-label="Задание ${esc(task.id)}"
   class="${mark}" onclick="selectWorkTask(${index})">${esc(task.id)}</button>`;
@@ -1059,7 +1065,7 @@ function deadlineStatus(lesson){
  if(lesson.submitted_at)return '<span class="ok">Проверена</span>';
  if(lesson.files?.submission?.length&&!lesson.tasks.length)return '<span class="ok">Файл сдан</span>';
  if(!lesson.deadline)return 'Срок не задан';
- const seconds=Date.parse(lesson.deadline+'Z')-Date.parse(zonedNow()+'Z');
+ const seconds=Date.parse(lesson.deadline+'+03:00')-Date.now();
  const hours=seconds/3600000;
  const shade=Math.round(Math.max(0,Math.min(100,(1-hours/(Math.min(7,lesson.deadline_days||7)*24))*100)));
  const label=hours<=0?'Просрочена':hours<=1?'Осталось меньше часа':hours<=24?
@@ -1141,7 +1147,7 @@ function topics(value,empty='Без автопроверки / только PDF'
   choices.map(topic=>`<option value="${esc(topic)}" ${topic===value?'selected':''}>${esc(topicLabel(topic))}</option>`).join('');
 }
 function navButton(p,t){return `<button class="${page===p?'primary':''}" onclick="go('${p}')">${t}</button>`}
-function render(){syncCabinetHistory();renderHeader();document.querySelector('#nav').innerHTML=(mode==='teacher'?navButton('calendar','Журнал')+navButton('finance','Финансы')+navButton('students','Ученики')+navButton('history','Архив и ответы')+`<button class="${page==='bank'?'primary':''}" onclick="openBank()">Банк ДЗ</button>`:navButton('home','Расписание')+navButton('materials','Архив')+navButton('progress','Прогресс'))+(state.admin?'<button onclick="switchMode()">Сменить роль</button>':'')+(!tg.initData?'<button onclick="api(\'logout\',{}).then(()=>location.reload())">Выйти</button>':'');let html='';
+function render(){syncCabinetHistory();renderFooter();document.querySelector('#nav').innerHTML=(mode==='teacher'?navButton('calendar','Журнал')+navButton('finance','Финансы')+navButton('students','Ученики')+navButton('history','Архив и ответы')+`<button class="${page==='bank'?'primary':''}" onclick="openBank()">Банк ДЗ</button>`:navButton('home','Расписание')+navButton('materials','Архив')+navButton('progress','Прогресс'))+(state.admin?'<button onclick="switchMode()">Сменить роль</button>':'')+(!tg.initData?'<button onclick="api(\'logout\',{}).then(()=>location.reload())">Выйти</button>':'');let html='';
 if(mode==='teacher'){
  if(page==='calendar')html=calendar();if(page==='finance')html=financeView();if(page==='students')html=studentsView();
  if(page==='assign')html=assignmentForm(selectedSchedule);
@@ -1175,18 +1181,19 @@ function formatOffset(offset){
  return 'МСК'+(offset<0?'−':'+')+hours+(part?':'+String(part).padStart(2,'0'):'');
 }
 function zoneLabel(){return formatOffset(state?.timezone_offset??0)}
-function renderHeader(){
+function renderFooter(){
  document.querySelector('#release-info').textContent=`Версия ${state.version} · Обновлено ${state.updated_at.split('-').reverse().join('.')}`;
  const control=document.querySelector('#header-controls');
+ const schedulePage=['calendar','students','home','detail'].includes(page);
  control.innerHTML=`<button id="theme-toggle" class="theme-toggle" onclick="toggleTheme(this)"></button>
- <details id="preferences"><summary aria-label="Часовой пояс и настройки">${esc(zoneLabel())}</summary>
+ ${schedulePage?`<details id="preferences"><summary aria-label="Часовой пояс и настройки">${esc(zoneLabel())}</summary>
  <div class="preferences-panel">
   <form onsubmit="saveTimezone(event)"><label>Часовой пояс<select name="offset">${state.timezone_offsets.map(offset=>`<option value="${offset}" ${offset===state.timezone_offset?'selected':''}>${formatOffset(offset)}</option>`).join('')}</select></label>
   <button class="primary">Сохранить пояс</button></form>
   ${mode==='teacher'?`<details class="teacher-options"><summary>Управление журналом</summary>
   <form onsubmit="submitExtra(event,'settings')"><label>Конец учебного года<input type="date" name="end" value="${esc(state.year_end)}" required></label><button>Сохранить дату</button></form>
   <button class="danger" onclick="resetStudents()">Удалить всех учеников</button></details>`:''}
- </div></details>`;
+ </div></details>`:''}`;
  updateThemeButton(control.querySelector('#theme-toggle'));
 }
 function updateThemeButton(button){
@@ -1207,7 +1214,7 @@ function setFinancePeriod(input){
  render();
 }
 function financeView(){
- const today=localDate();
+ const today=new Date(Date.now()+180*60000).toISOString().slice(0,10);
  const {from,to}=financePeriod||{from:today.slice(0,7)+'-01',to:today.slice(0,7)+'-'+String(new Date(Date.UTC(+today.slice(0,4),+today.slice(5,7),0)).getUTCDate()).padStart(2,'0')};
  const controls=`<form class="finance-controls" onsubmit="return false">
   <label>С даты<input name="from" type="date" value="${esc(from)}" onchange="setFinancePeriod(this)"></label>
@@ -1218,7 +1225,8 @@ function financeView(){
   <label class="finance-tests"><input type="checkbox" ${financeIncludeTests?'checked':''} onchange="financeIncludeTests=this.checked;render()"> Учитывать тестовых учеников</label>`;
  if(!from||!to||from>to)return `<article><h2>Финансы</h2>${controls}<p role="status">Укажите начало и конец периода по порядку.</p></article>`;
  const profiles=new Map(state.students.map(user=>[user.id,user]));
- const slots=state.schedule.filter(slot=>slot.start.slice(0,10)>=from&&slot.start.slice(0,10)<=to&&
+ const reportDate=slot=>(slot.start_msk||slot.start).slice(0,10);
+ const slots=state.schedule.filter(slot=>reportDate(slot)>=from&&reportDate(slot)<=to&&
    (slot.status==='completed'||pendingSlot(slot))&&(financeIncludeTests||!profiles.get(slot.student)?.test));
  const startOf=date=>financeGrouping==='month'?date.slice(0,7)+'-01':financeGrouping==='week'?monday(date):date;
  const nextOf=date=>financeGrouping==='month'?shiftDay(date,32).slice(0,7)+'-01':shiftDay(date,financeGrouping==='week'?7:1);
@@ -1227,7 +1235,7 @@ function financeView(){
  for(;period<=to&&buckets.size<731;period=nextOf(period))buckets.set(period,{done:0,planned:0});
  if(period<=to)return `<article><h2>Финансы</h2>${controls}<p role="status">Выберите более крупную группировку или сократите период.</p></article>`;
  for(const slot of slots){
-  const bucket=buckets.get(startOf(slot.start.slice(0,10)));
+  const bucket=buckets.get(startOf(reportDate(slot)));
   bucket[slot.status==='completed'?'done':'planned']+=slot.rate;
  }
  const max=Math.max(1,...[...buckets.values()].flatMap(bucket=>[bucket.done,bucket.planned]));
@@ -1347,7 +1355,7 @@ function calendar(){
       <tbody>${rows.length?dayNames.map((day,index)=>{
         const dayRows=rows.filter(row=>row.day===index);
         if(!dayRows.length)return '';
-        return `<tr class="day-row"><th scope="row">${day}</th><td colspan="${weeks.length}"></td></tr>`+dayRows.map(row=>`<tr class="lesson-row"><th scope="row" style="--pupil-color:${pupilColor(row.slot.student)}">${esc(name(row.slot.student))}<small>${esc(row.time)} · ${row.slot.duration} мин</small></th>${weeks.map(week=>journalCell(row,shiftDay(week,index),first,after,today)).join('')}</tr>`).join('');
+        return `<tr class="day-row"><th scope="row">${day}</th>${weeks.map(week=>{const date=shiftDay(week,index);return `<td class="journal-day-date">${date>=first&&date<after?`<time datetime="${date}">${shortDate(date)}</time>`:''}</td>`}).join('')}</tr>`+dayRows.map(row=>`<tr class="lesson-row"><th scope="row" style="--pupil-color:${pupilColor(row.slot.student)}">${esc(name(row.slot.student))}<small>${esc(row.time)} · ${row.slot.duration} мин</small></th>${weeks.map(week=>journalCell(row,shiftDay(week,index),first,after,today)).join('')}</tr>`).join('');
       }).join(''):`<tr><td class="journal-empty" colspan="${weeks.length+1}">В этом периоде нет строк для выбранных фильтров.</td></tr>`}</tbody>
       <tfoot><tr><th scope="row">Начислено</th>${weeks.map(week=>`<td>${money(totals.get(week)||0)}</td>`).join('')}</tr></tfoot></table>
     </div></article>${journalEditor()}`;
@@ -1505,7 +1513,7 @@ async function unscheduleStudent(id,button){
 function homeworkFiles(lesson,teacher){
  const files=lesson.files||{};
  return `<div class="homework-files">
- ${(files.assignment||[]).map(file=>homeworkFileButton(lesson,'assignment',file,'Файл к заданию')).join('')}
+ ${lesson.mock?'':(files.assignment||[]).map(file=>homeworkFileButton(lesson,'assignment',file,'Файл к заданию')).join('')}
  ${teacher||lesson.tasks.length?(files.submission||[]).map(file=>homeworkFileButton(lesson,'submission',file,'Файл ответа')).join(''):''}</div>`;
 }
 function homeworkFileButton(lesson,kind,file,label='Файл ответа'){
@@ -1730,7 +1738,9 @@ function field(lesson,task,index){
  const answer=['pair','table','clusters'].includes(task.format)?structuredAnswer(task,lesson,index,value,locked):task.multiline?
   `<textarea ${attributes} rows="4">${esc(value)}</textarea>`:`<input ${attributes} value="${esc(value)}">`;
  return `<section class="work-question" id="work-question-${index}"><label for="a${index}">Задача ${esc(task.id)}</label>
-  ${materialLink(task)}${answer}
+  ${materialLink(task)}
+  ${lesson.mock?(lesson.files?.assignment||[]).filter(file=>file.task===task.id).map(file=>homeworkFileButton(lesson,'assignment',file,'Скачать')).join(''):''}
+  ${answer}
   ${correct?'<p class="ok answer-feedback">✓ Верно</p>':expected!==undefined?
    `<p class="bad answer-feedback">${attempt?.points?'Частично верно · 1 из 2 баллов':'Неверно'}</p>
     <div class="correct-answer"><strong>Правильный ответ</strong>${esc(expected)}</div>`:''}
