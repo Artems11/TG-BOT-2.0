@@ -272,6 +272,15 @@ body[data-menu-position=side]:has(#nav[data-view=icons]){padding-left:69px}
 .finance-bar span{display:none;position:absolute;bottom:0;left:0;z-index:2;padding:4px;background:var(--surface);border:1px solid var(--line);white-space:nowrap;pointer-events:none}
 .finance-bar:hover span,.finance-bar:focus span{display:block}
 .archive-folder{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
+.finance-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.finance-comparison section{min-width:0}
+@media(max-width:850px){.finance-comparison{grid-template-columns:minmax(0,1fr)}}
+.menu-sortable{padding:0;list-style:none}
+.menu-sortable li{display:flex;align-items:center;gap:12px;padding:4px 8px;border:1px solid var(--line);border-radius:8px}
+.menu-sortable li.menu-dragging{background:var(--bar);outline:2px solid var(--link)}
+.menu-handle{cursor:grab;touch-action:none;user-select:none;min-width:42px}
+.menu-dragging .menu-handle{cursor:grabbing}
+.student-month-row{min-height:56px}
 </style><main><div id="status"></div><div id="app"></div><footer class="app-footer"><div id="header-controls"></div><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav><script>
 const pendingSlot=slot=>slot?.status==='planned'||slot?.status==='rescheduled';
 function assignmentForm(slot){
@@ -1172,6 +1181,7 @@ async function load(draw=true){
   journalMonth=localDate().slice(0,7);academicYear=yearOf(localDate());
   studentWeek=null;studentMonth=null;journalScroll=0;
  }
+ await migrateMenuPreferences();
  if(draw)render();
 }
 function go(p){status.textContent='';if(p==='students'&&p!==page)weeklyStudent=null;page=p;active=null;if(mode==='teacher'&&!['history','pupil-progress'].includes(p)&&student){student=undefined;load().catch(err);return}render()}function switchMode(){status.textContent='';mode=mode==='teacher'?'student':'teacher';student=mode==='student'?state.me:undefined;page=mode==='teacher'?'calendar':'home';active=null;load().catch(err)}function err(e){status.textContent=e.message;status.className='bad';let message=document.querySelector('#lesson-editor[open] .editor-error,#pupil-editor[open] [role=alert]');if(message)message.textContent=e.message}function pick(v){student=v?Number(v):undefined;active=null;load().catch(err)}
@@ -1212,29 +1222,96 @@ const menuItems={
  teacher:[['calendar','Журнал'],['finance','Финансы'],['students','Ученики'],['history','Архив и ответы','archive'],['bank','Банк ДЗ']],
  student:[['home','Расписание','calendar'],['mocks','Пробники'],['materials','Архив','archive'],['progress','Прогресс']]
 };
-function menuPreferences(){
- const key='menu-'+state.me+'-'+mode;
- let saved={};
- try{saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
- const ids=menuItems[mode].map(([id])=>id);
+function menuPreferences(role=mode,saved=state.menu_preferences[role]||{}){
+ const ids=menuItems[role].map(([id])=>id);
  const order=Array.isArray(saved.order)?saved.order.filter(id=>ids.includes(id)):[];
- return {key,order:[...new Set([...order,...ids])],position:saved.position||'bottom',style:saved.style||'both'};
+ return {order:[...new Set([...order,...ids])],position:['top','side'].includes(saved.position)?saved.position:'bottom',
+  style:['icons','text'].includes(saved.style)?saved.style:'both'};
 }
-function updateMenu(field,value){
- const preferences=menuPreferences();
- preferences[field]=value;
- localStorage.setItem(preferences.key,JSON.stringify(preferences));
- render();
+async function migrateMenuPreferences(){
+ for(const role of state.admin?['teacher','student']:['student']){
+  const key='menu-'+state.me+'-'+role;
+  try{
+   const previous=JSON.parse(localStorage.getItem(key));
+   if(!previous)continue;
+   if(!state.menu_preferences[role])
+    state.menu_preferences=await api('menu-settings',{role,...menuPreferences(role,previous),migrate:true});
+   localStorage.removeItem(key);
+  }catch(error){console.warn('Не удалось перенести настройки меню',error)}
+ }
 }
-function moveMenuItem(index,direction){
- const {order}=menuPreferences(),next=index+direction;
- [order[index],order[next]]=[order[next],order[index]];
- updateMenu('order',order);
+let savingMenu=false,menuDrag=null;
+async function saveMenu(preferences,focusId){
+ if(savingMenu)return;
+ savingMenu=true;
+ document.querySelectorAll('.menu-settings select,.menu-settings button').forEach(control=>{control.disabled=true});
+ try{
+  state.menu_preferences=await api('menu-settings',{role:mode,...preferences});
+  status.textContent='';
+ }catch(error){err(error)}finally{
+  savingMenu=false;
+  if(page==='menu-settings'){
+   render();
+   if(focusId)document.querySelector('[data-menu-item="'+focusId+'"] .menu-handle')?.focus({preventScroll:true});
+  }else renderMenu();
+ }
 }
-function restoreMenu(){
- localStorage.removeItem(menuPreferences().key);
- render();
+function updateMenu(field,value){saveMenu({...menuPreferences(),[field]:value})}
+function restoreMenu(){saveMenu(menuPreferences(mode,{}))}
+function beginMenuDrag(event){
+ if(!event.isPrimary||event.button!==0||savingMenu)return;
+ const handle=event.currentTarget,node=handle.closest('li');
+ menuDrag={handle,node,id:event.pointerId,order:menuPreferences().order};
+ handle.setPointerCapture(event.pointerId);
+ node.classList.add('menu-dragging');
 }
+function trackMenuDrag(event){
+ if(event.pointerId!==menuDrag?.id)return;
+ const {node}=menuDrag;
+ const list=node.parentElement;
+ const target=[...list.children].find(item=>{
+  if(item===node)return false;
+  const box=item.getBoundingClientRect();
+  return event.clientY<box.top+box.height/2;
+ });
+ if(target===node.nextElementSibling||(!target&&!node.nextElementSibling))return;
+ list.insertBefore(node,target||null);
+ menuDrag.handle.setPointerCapture(event.pointerId);
+}
+function endMenuDrag(event){
+ if(event.pointerId!==menuDrag?.id)return;
+ const {node,order}=menuDrag;
+ menuDrag=null;
+ node.classList.remove('menu-dragging');
+ if(event.type==='pointercancel'){render();return}
+ const updated=[...node.parentElement.children].map(item=>item.dataset.menuItem);
+ if(updated.some((id,index)=>id!==order[index]))saveMenu({...menuPreferences(),order:updated},node.dataset.menuItem);
+}
+function moveMenuWithKeyboard(event,index){
+ if(!['ArrowUp','ArrowDown'].includes(event.key))return;
+ event.preventDefault();
+ const preferences=menuPreferences(),order=preferences.order;
+ const next=index+(event.key==='ArrowUp'?-1:1);
+ if(next<0||next>=order.length)return;
+ const moved=order[index];
+ [order[index],order[next]]=[order[next],moved];
+ saveMenu(preferences,moved);
+}
+async function refreshMenuPreferences(){
+ if(!state||savingMenu||menuDrag)return;
+ const previous=state.menu_preferences;
+ try{
+  const fresh=await api('menu-settings');
+  if(savingMenu||menuDrag||previous!==state.menu_preferences||JSON.stringify(fresh)===JSON.stringify(previous))return;
+  state.menu_preferences=fresh;
+  if(page==='menu-settings')render();
+  else renderMenu();
+ }catch{}
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='visible')refreshMenuPreferences();
+});
+window.addEventListener('focus',refreshMenuPreferences);
 function menuSettings(){
  const {order,position,style}=menuPreferences();
  const labels=Object.fromEntries(menuItems[mode]);
@@ -1242,9 +1319,12 @@ function menuSettings(){
  return `<article class="menu-settings"><h2>Настройки меню</h2>
   <label>Расположение<select onchange="updateMenu('position',this.value)">${choices([['bottom','Снизу'],['top','Сверху'],['side','Сбоку']],position)}</select></label>
   <label>Вид кнопок<select onchange="updateMenu('style',this.value)">${choices([['both','Иконки и подписи'],['icons','Только иконки'],['text','Только подписи']],style)}</select></label>
-  <ol>${order.map((id,index)=>`<li><span>${labels[id]}</span>
-   <button onclick="moveMenuItem(${index},-1)" aria-label="${labels[id]} выше" ${index===0?'disabled':''}>↑</button>
-   <button onclick="moveMenuItem(${index},1)" aria-label="${labels[id]} ниже" ${index===order.length-1?'disabled':''}>↓</button></li>`).join('')}</ol>
+  <p>Перетащи вкладки за значок ⋮⋮. С клавиатуры работают стрелки ↑ и ↓.</p>
+  <ul class="menu-sortable">${order.map((id,index)=>`<li data-menu-item="${id}">
+   <button class="menu-handle" type="button" aria-label="Переместить вкладку ${labels[id]}"
+    onpointerdown="beginMenuDrag(event)" onpointermove="trackMenuDrag(event)" onpointerup="endMenuDrag(event)"
+    onpointercancel="endMenuDrag(event)" onkeydown="moveMenuWithKeyboard(event,${index})">⋮⋮</button>
+   <span>${labels[id]}</span></li>`).join('')}</ul>
   <button onclick="restoreMenu()">Сбросить настройки меню</button></article>`;
 }
 function renderMenu(){
@@ -1378,12 +1458,15 @@ function financeView(){
  return `<article><h2>Финансы</h2>${controls}
   ${lessonTotalsTable(slots)}
   <div class="finance-legend"><span>Проведено</span><span>Запланировано</span></div>
+  <div class="finance-comparison"><section><h3>По периодам</h3>
   ${financeChart([...buckets].map(([date,amount])=>({label:label(date),...amount})),'График начислений')}
-  <details><summary>Суммы по периодам</summary><table class="metrics-table"><thead><tr><th>Период</th><th>Проведено</th><th>Запланировано</th></tr></thead>
-  <tbody>${[...buckets].map(([date,{done,planned}])=>`<tr><th scope="row">${label(date)}</th><td>${money(done)}</td><td>${money(planned)}</td></tr>`).join('')}</tbody></table></details>
+  </section><section>
   <h3>Начисления по ученикам</h3>
   ${financeChart([...byPupil].sort((a,b)=>b[1].done-a[1].done||b[1].planned-a[1].planned)
-   .map(([id,amount])=>({label:name(id),color:pupilColor(id),...amount})),'Начисления по ученикам')}</article>`;
+   .map(([id,amount])=>({label:name(id),color:pupilColor(id),...amount})),'Начисления по ученикам')}</section></div>
+  <details><summary>Суммы по периодам</summary><table class="metrics-table"><thead><tr><th>Период</th><th>Проведено</th><th>Запланировано</th></tr></thead>
+  <tbody>${[...buckets].map(([date,{done,planned}])=>`<tr><th scope="row">${label(date)}</th><td>${money(done)}</td><td>${money(planned)}</td></tr>`).join('')}</tbody></table></details>
+</article>`;
 }
 const localDate=()=>zonedNow().slice(0,10);
 const isoDay=date=>date.toISOString().slice(0,10);
@@ -1591,7 +1674,7 @@ function studentSchedule(){
     <strong>${esc(slot.title)}</strong><small>${esc(statusLabel(slot.status))}${slot.rescheduled_from?' с '+esc(formatStart(slot.rescheduled_from)):''}</small>
     ${newHomework(homework)?'<span class="homework-new">Новая домашка</span>':''}${due?`<small>ДЗ · ${due}</small>`:''}</button>`;
  }).join('')||(monthView?'':'<p class="no-lessons">Нет уроков</p>')}</section>`);
- const grid=monthView?[0,7,14,21].map(first=>`<div class="student-month-row">${cards.slice(first,first===21?length:first+7).join('')}</div>`).join(''):cards.join('');
+ const grid=monthView?[0,7,14,21,28].map(first=>`<div class="student-month-row">${cards.slice(first,first+7).join('')}</div>`).join(''):cards.join('');
 
  return `<article class="student-calendar"><header class="student-calendar-head">
  <div><h2>Расписание</h2><p>${shortDate(dates[0])}–${shortDate(dates.at(-1))}${monthView?'':' · '+weekText(studentWeek)} · ${esc(zoneLabel())}</p></div>
