@@ -248,7 +248,31 @@ main{display:flex;flex-direction:column;min-height:calc(100dvh - 116px)}
 .mock-template-grid .mock-answer-wide{grid-column:1/-1}
 @media(max-width:850px){.mock-template-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:460px){#nav button{font-size:12px;padding:5px 7px;gap:4px}#nav svg{width:15px;height:15px}}
-</style><main><div id="status"></div><div id="app"></div><footer class="app-footer"><div id="header-controls"></div><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer">Больше обо мне</a></footer></main><nav id="nav"></nav><script>
+#nav[data-position=top]{top:0;bottom:auto;border-top:0;border-bottom:1px solid var(--line)}
+body[data-menu-position=top]{padding-top:112px}
+body[data-menu-position=top] .template-save{top:106px}
+#nav[data-position=side]{inset:0 auto 0 0;width:145px;justify-content:flex-start;align-content:flex-start;flex-direction:column;flex-wrap:nowrap;overflow:auto;border-right:1px solid var(--line)}
+#nav[data-position=side] button{justify-content:flex-start;flex-shrink:0;text-align:left;width:100%}
+body[data-menu-position=side]{padding-left:161px}
+#nav[data-view=icons] span,#nav[data-view=text] svg{display:none}
+#nav[data-view=icons] button{min-width:37px}
+#nav[data-position=side][data-view=icons]{width:58px}
+body[data-menu-position=side]:has(#nav[data-view=icons]){padding-left:69px}
+@media(max-width:600px){#nav[data-position=side]{width:62px}#nav[data-position=side] span{font-size:10px;overflow-wrap:anywhere}#nav[data-position=side] button{flex-direction:column;justify-content:center;text-align:center;padding:5px 1px}body[data-menu-position=side]{padding-left:68px}}
+.menu-settings{max-width:680px}.menu-settings li{margin:4px 0}.menu-settings li span{display:inline-block;min-width:133px}
+.telegram-icon{width:16px;height:16px;margin-right:5px;vertical-align:-2px}
+.student-month{overflow-x:auto}.student-month-row{display:flex;min-width:760px;border-top:1px solid var(--line)}
+.student-month-row .student-day{display:block;flex:1;min-width:0;padding:6px;min-height:56px}
+.student-month-row .student-lesson{padding:5px;font-size:12px;overflow-wrap:anywhere}
+.finance-plot{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px;margin:12px 0}
+.finance-axis{display:flex;flex-direction:column;justify-content:space-between;height:180px;text-align:right}
+.finance-chart-scroll{margin:0}.finance-chart{padding:0 6px}
+.finance-bars .finance-bar{position:relative;display:block;width:24%;height:max(3px,var(--height));padding:0;margin:0;border:0;border-radius:4px 4px 0 0;background:var(--bar-color,#3575d4)}
+.finance-bars .planned-bar{background:var(--bar-color,#a077cf);background-image:repeating-linear-gradient(45deg,transparent 0 4px,#ffffff5c 4px 7px)}
+.finance-bar span{display:none;position:absolute;bottom:0;left:0;z-index:2;padding:4px;background:var(--surface);border:1px solid var(--line);white-space:nowrap;pointer-events:none}
+.finance-bar:hover span,.finance-bar:focus span{display:block}
+.archive-folder{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
+</style><main><div id="status"></div><div id="app"></div><footer class="app-footer"><div id="header-controls"></div><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav><script>
 const pendingSlot=slot=>slot?.status==='planned'||slot?.status==='rescheduled';
 function assignmentForm(slot){
  return `<article><h2>Завершить занятие</h2><form id="upload">
@@ -319,13 +343,27 @@ function activeHomework(){
 function studentMocks(){
  const mocks=state.lessons.filter(lesson=>lesson.mock)
   .sort((a,b)=>Boolean(a.submitted_at)-Boolean(b.submitted_at)||b.id-a.id);
+ const startedTopics=new Set(mocks.map(lesson=>lesson.topic));
+ const available=state.public_mocks.filter(topic=>!startedTopics.has(topic));
  return `<article><h2>Пробники</h2>
-  ${mocks.length?mocks.map(lesson=>`<section class="homework-debt mock-card">
+  ${available.map(topic=>`<section class="homework-debt mock-card">
+   <h3>${esc(topic.replace(/^Пробник · /,''))}</h3>
+   <button data-topic="${esc(topic)}" onclick="beginPublicMock(this)">Начать пробник</button></section>`).join('')}
+  ${mocks.map(lesson=>`<section class="homework-debt mock-card">
    <div><h3>${esc(lesson.title.replace(/^Пробник · /,''))}</h3>
-   ${lesson.submitted_at?mockResult(lesson):lesson.mock_ends_at?'<p>Пробник начат</p>':`<p>${deadlineStatus(lesson)}</p>`}</div>
+   ${lesson.submitted_at?mockResult(lesson):lesson.mock_ends_at?'<p>Пробник начат</p>':state.public_mocks.includes(lesson.topic)?'':`<p>${deadlineStatus(lesson)}</p>`}</div>
    <button onclick="openWork(${lesson.id})">${lesson.submitted_at?'Результат':lesson.mock_ends_at?'Продолжить':'Открыть пробник'}</button>
-  </section>`).join(''):'<p>Выданных пробников пока нет.</p>'}
- </article>`;
+  </section>`).join('')}
+  ${!mocks.length&&!available.length?'<p>Пробников пока нет.</p>':''}</article>`;
+}
+async function beginPublicMock(button){
+ if(!confirm('Начать пробник? Таймер на 3 часа 55 минут будет идти даже после закрытия вкладки.'))return;
+ button.disabled=true;
+ try{
+  const result=await api('start-mock',{topic:button.dataset.topic});
+  await load(false);
+  openWork(result.id);
+ }catch(error){err(error);button.disabled=false}
 }
 let activeHomeworkDetail=null;
 function openStudentHomework(id){
@@ -360,7 +398,7 @@ function templateView(template){
  ${mock?'<label>Файлы к заданиям (ZIP)<input type="file" name="archive" accept=".zip,application/zip"></label>':''}
  <label>Новый PDF с условиями<input type="file" name="pdf" accept="application/pdf"></label>
  ${template.python?'<p>Ответы проверяет преподаватель.</p>':`<p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
- ${mock?'<p>Пробник можно сохранить как черновик. Для выдачи заполните все 27 ответов.</p>':''}
+ ${mock?'<p>Пробник можно сохранить как черновик. После заполнения всех 27 ответов пробник появится у учеников.</p>':''}
  ${mock?`<label>Вставить строку из листа «Пробники»<textarea id="mock-answer-paste" rows="3"></textarea></label>
  <button type="button" onclick="pasteMockAnswers()">Заполнить ответы</button>`:''}
  <div id="template-answers" class="${mock?'mock-template-grid':''}">${answers.map(([id,value])=>templateAnswerRow(id,value,mock)).join('')}</div>
@@ -627,14 +665,6 @@ async function selectBankTopic(topic){
   bankData=data;bankTask=data.tasks[0]?.id||data.python_tasks?.[0]||'';render();
  }catch(error){err(error)}
 }
-async function issueMock(event){
- event.preventDefault();
- const form=event.currentTarget,button=form.querySelector('button'),data=new FormData(form);
- data.set('topic',bankTopic);data.set('title',bankTopic.slice('Пробник · '.length));
- await savePupilChange('upload',data,button,()=>{
-  status.className='ok';status.textContent='Пробник выдан ученику';
- });
-}
 function bankView(){
  if(bankTemplate?.newMock)return `<article><button onclick="bankTemplate=null;render()">Отменить</button>${templateView(bankTemplate)}</article>`;
  const task=bankData?.tasks.find(item=>item.id===bankTask);
@@ -647,13 +677,7 @@ function bankView(){
   ${bankData?`<p><button onclick="editBankTemplate()" ${bankTemplate?'hidden':''}>Редактировать шаблон</button>
    ${bankTemplate?'<button onclick="bankTemplate=null;render()">Вернуться к просмотру</button>':''}</p>
    ${bankTemplate?templateView(bankTemplate):`
-   ${bankData.mock_ready&&state.students.some(user=>!state.admin_ids.includes(user.id))?`<form onsubmit="issueMock(event)">
-    <label>Ученик<select name="student" required><option value="">Выбрать ученика</option>
-    ${state.students.filter(user=>!state.admin_ids.includes(user.id)).map(user=>`<option value="${user.id}">${esc(user.name)}</option>`).join('')}</select></label>
-    <label>Срок сдачи, дней<input type="number" name="deadline_days" min="1" max="365" value="7" required></label>
-    <button class="primary">Выдать как домашку</button>
-   </form>`:''}
-   ${bankData.mock_ready===false?'<p>Черновик · для выдачи заполните все 27 ответов.</p>':''}
+   ${bankData.mock_ready===false?'<p>Черновик · появится у учеников после заполнения всех 27 ответов.</p>':''}
    ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать ${esc(bankData.filename)}</button>`:''}
    ${keys.length?`<label for="bank-task">Прототип</label><select id="bank-task" onchange="bankTask=this.value;bankResult='';bankPage=null;render()">${bankTask?'':'<option value="">Без номера</option>'}${keys.map(id=>`<option value="${esc(id)}" ${id===bankTask?'selected':''}>${esc(id)}</option>`).join('')}</select>`:''}
    ${bankData.filename?homeworkSlides(view,bankData.python?{id:bankTask,labeled:true}:task,bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
@@ -1146,7 +1170,7 @@ async function load(draw=true){
  if(!state.admin){mode='student';if(page==='calendar')page='home'}
  if(previous!==state.timezone_offset){
   journalMonth=localDate().slice(0,7);academicYear=yearOf(localDate());
-  studentWeek=null;journalScroll=0;
+  studentWeek=null;studentMonth=null;journalScroll=0;
  }
  if(draw)render();
 }
@@ -1163,12 +1187,13 @@ function openWork(id){
 function name(id){return state.students.find(s=>s.id===id)?.name||String(id)}
 function options(id){return state.students.map(s=>`<option value="${s.id}" ${s.id===id?'selected':''}>${esc(s.name)}</option>`).join('')}
 function topics(value,empty='Без автопроверки / только PDF'){
- const list=[...state.topics,...state.python_topics,...state.ready_mock_topics];
+ const list=[...state.topics,...state.python_topics];
  const choices=value&&!list.includes(value)?[...list,value]:list;
  return `<option value="">${esc(empty)}</option>`+
   choices.map(topic=>`<option value="${esc(topic)}" ${topic===value?'selected':''}>${esc(topicLabel(topic))}</option>`).join('');
 }
 const navIcons={
+ settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--surface)"/><circle cx="15" cy="12" r="2" fill="var(--surface)"/><circle cx="9" cy="17" r="2" fill="var(--surface)"/>',
  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
  finance:'<path d="M7 20V4h7a4 4 0 0 1 0 8H5m0 4h11"/>',
  students:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m1-16a3 3 0 0 1 0 6m5 10v-2a6 6 0 0 0-3-5"/>',
@@ -1180,18 +1205,61 @@ const navIcons={
  logout:'<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>'
 };
 function menuButton(label,icon,action,selected=false){
- return `<button ${selected?'class="primary" aria-current="page"':''} onclick="${action}">
+ return `<button ${selected?'class="primary" aria-current="page"':''} onclick="${action}" aria-label="${label}" title="${label}">
   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${navIcons[icon]}</svg><span>${label}</span></button>`;
 }
-function navButton(p,t,icon=p){return menuButton(t,icon,`go('${p}')`,page===p)}
+const menuItems={
+ teacher:[['calendar','Журнал'],['finance','Финансы'],['students','Ученики'],['history','Архив и ответы','archive'],['bank','Банк ДЗ']],
+ student:[['home','Расписание','calendar'],['mocks','Пробники'],['materials','Архив','archive'],['progress','Прогресс']]
+};
+function menuPreferences(){
+ const key='menu-'+state.me+'-'+mode;
+ let saved={};
+ try{saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
+ const ids=menuItems[mode].map(([id])=>id);
+ const order=Array.isArray(saved.order)?saved.order.filter(id=>ids.includes(id)):[];
+ return {key,order:[...new Set([...order,...ids])],position:saved.position||'bottom',style:saved.style||'both'};
+}
+function updateMenu(field,value){
+ const preferences=menuPreferences();
+ preferences[field]=value;
+ localStorage.setItem(preferences.key,JSON.stringify(preferences));
+ render();
+}
+function moveMenuItem(index,direction){
+ const {order}=menuPreferences(),next=index+direction;
+ [order[index],order[next]]=[order[next],order[index]];
+ updateMenu('order',order);
+}
+function restoreMenu(){
+ localStorage.removeItem(menuPreferences().key);
+ render();
+}
+function menuSettings(){
+ const {order,position,style}=menuPreferences();
+ const labels=Object.fromEntries(menuItems[mode]);
+ const choices=(items,selected)=>items.map(([id,label])=>`<option value="${id}" ${id===selected?'selected':''}>${label}</option>`).join('');
+ return `<article class="menu-settings"><h2>Настройки меню</h2>
+  <label>Расположение<select onchange="updateMenu('position',this.value)">${choices([['bottom','Снизу'],['top','Сверху'],['side','Сбоку']],position)}</select></label>
+  <label>Вид кнопок<select onchange="updateMenu('style',this.value)">${choices([['both','Иконки и подписи'],['icons','Только иконки'],['text','Только подписи']],style)}</select></label>
+  <ol>${order.map((id,index)=>`<li><span>${labels[id]}</span>
+   <button onclick="moveMenuItem(${index},-1)" aria-label="${labels[id]} выше" ${index===0?'disabled':''}>↑</button>
+   <button onclick="moveMenuItem(${index},1)" aria-label="${labels[id]} ниже" ${index===order.length-1?'disabled':''}>↓</button></li>`).join('')}</ol>
+  <button onclick="restoreMenu()">Сбросить настройки меню</button></article>`;
+}
 function renderMenu(){
  const current=state.lessons.find(lesson=>lesson.id===active);
- const teacher=navButton('calendar','Журнал')+navButton('finance','Финансы')+navButton('students','Ученики')+
-  navButton('history','Архив и ответы','archive')+menuButton('Банк ДЗ','bank','openBank()',page==='bank');
- const pupil=navButton('home','Расписание','calendar')+
-  menuButton('Пробники','mocks',"go('mocks')",page==='mocks'||page==='work'&&current?.mock)+
-  navButton('materials','Архив','archive')+navButton('progress','Прогресс');
- document.querySelector('#nav').innerHTML=(mode==='teacher'?teacher:pupil)+
+ const settings=menuPreferences();
+ const nav=document.querySelector('#nav');
+ nav.dataset.position=settings.position;
+ nav.dataset.view=settings.style;
+ document.body.dataset.menuPosition=settings.position;
+ const items=new Map(menuItems[mode].map(item=>[item[0],item]));
+ nav.innerHTML=settings.order.map(id=>{
+  const [,label,icon=id]=items.get(id);
+  const selected=page===id||id==='mocks'&&page==='work'&&current?.mock;
+  return menuButton(label,icon,id==='bank'?'openBank()':`go('${id}')`,selected);
+ }).join('')+menuButton('Настройки','settings',"go('menu-settings')",page==='menu-settings')+
   (state.admin?menuButton('Сменить роль','switch','switchMode()'):'')+
   (!tg.initData?menuButton('Выйти','logout',"api('logout',{}).then(()=>location.reload())"):'');
 }
@@ -1208,6 +1276,7 @@ else if(page==='home')html=studentSchedule();else if(page==='mocks')html=student
 if(mode==='teacher'&&page==='history')html=archiveView(true);
 if(mode==='teacher'&&page==='pupil-progress')html=progressView(true);
 if(mode==='teacher'&&page==='bank')html=bankView();
+if(page==='menu-settings')html=menuSettings();
 document.body.classList.toggle('journal-page',mode==='teacher'&&page==='calendar');for(const link of app.querySelectorAll('.pdf-page-link[href]'))URL.revokeObjectURL(link.href);app.innerHTML=(html||'<p>Пока нет занятий.</p>');restoreJournal();restorePupilCard();fitWorkImages();mountPdfSlides();clearInterval(mockClockTimer);if(document.querySelector('[data-mock-end]')){mockClockTimer=setInterval(refreshMockClock,1000);refreshMockClock()}let f=document.querySelector('#upload');if(f)f.onsubmit=async e=>{e.preventDefault();let b=f.querySelector('button');b.disabled=true;try{const data=lessonFormData(f);data.set('has_homework',f.elements.has_homework.checked?'1':'0');await api('upload',data);clearJournalEditor();status.textContent='Занятие сохранено';page='calendar';await load()}catch(e){err(e);b.disabled=false}};let sf=document.querySelector('#schedule');if(sf)sf.onsubmit=async e=>{e.preventDefault();let button=sf.querySelector('button');button.disabled=true;try{await api('schedule',Object.fromEntries(lessonFormData(sf)));clearJournalEditor();await load()}catch(e){err(e);button.disabled=false}}}
 function summary(lesson,teacher){
  const totals=attemptTotals(lesson);
@@ -1261,6 +1330,19 @@ function setFinancePeriod(input){
  financePeriod={...Object.fromEntries(new FormData(input.form))};
  render();
 }
+function financeChart(items,label){
+ if(!items.length)return '<p>За выбранный период нет начислений.</p>';
+ const peak=Math.max(1,...items.flatMap(item=>[item.done,item.planned]));
+ const magnitude=10**Math.floor(Math.log10(peak/4));
+ const step=Math.max(1,Math.ceil(peak/(4*magnitude))*magnitude),max=step*4;
+ return `<div class="finance-plot" aria-label="${label}">
+  <div class="finance-axis">${[4,3,2,1,0].map(tick=>`<small>${money(tick*step)}</small>`).join('')}</div>
+  <div class="finance-chart-scroll" tabindex="0"><div class="finance-chart">${items.map(({label,done,planned,color})=>
+   `<div class="finance-column"><div class="finance-bars">${[[done,'Проведено'],[planned,'Запланировано']].map(([value,status],index)=>
+     `<button type="button" class="finance-bar ${index?'planned-bar':''}" style="--height:${value/max*100}%;${color?'--bar-color:'+color:''}" aria-label="${esc(label)} · ${status} · ${money(value)}" title="${status} · ${money(value)}">
+     <span>${status} · ${money(value)}</span></button>`).join('')}</div>
+    <small>${esc(label)}</small></div>`).join('')}</div></div></div>`;
+}
 function financeView(){
  const today=new Date(Date.now()+180*60000).toISOString().slice(0,10);
  const {from,to}=financePeriod||{from:today.slice(0,7)+'-01',to:today.slice(0,7)+'-'+String(new Date(Date.UTC(+today.slice(0,4),+today.slice(5,7),0)).getUTCDate()).padStart(2,'0')};
@@ -1286,7 +1368,6 @@ function financeView(){
   const bucket=buckets.get(startOf(reportDate(slot)));
   bucket[slot.status==='completed'?'done':'planned']+=slot.rate;
  }
- const max=Math.max(1,...[...buckets.values()].flatMap(bucket=>[bucket.done,bucket.planned]));
  const byPupil=new Map();
  for(const slot of slots){
   if(!byPupil.has(slot.student))byPupil.set(slot.student,{done:0,planned:0});
@@ -1297,19 +1378,12 @@ function financeView(){
  return `<article><h2>Финансы</h2>${controls}
   ${lessonTotalsTable(slots)}
   <div class="finance-legend"><span>Проведено</span><span>Запланировано</span></div>
-  <div class="finance-chart-scroll" tabindex="0" aria-label="График начислений">
-   <div class="finance-chart">${[...buckets].map(([date,{done,planned}])=>{
-    const description=`${label(date)} · проведено ${money(done)} · запланировано ${money(planned)}`;
-    return `<div class="finance-column" tabindex="0" aria-label="${esc(description)}" title="${esc(description)}">
-     <div class="finance-bars"><i style="--height:${done/max*100}%"></i><i style="--height:${planned/max*100}%"></i></div>
-     <small>${label(date)}</small></div>`;
-   }).join('')}</div>
-  </div>
+  ${financeChart([...buckets].map(([date,amount])=>({label:label(date),...amount})),'График начислений')}
   <details><summary>Суммы по периодам</summary><table class="metrics-table"><thead><tr><th>Период</th><th>Проведено</th><th>Запланировано</th></tr></thead>
   <tbody>${[...buckets].map(([date,{done,planned}])=>`<tr><th scope="row">${label(date)}</th><td>${money(done)}</td><td>${money(planned)}</td></tr>`).join('')}</tbody></table></details>
-  ${byPupil.size?`<details><summary>Суммы по ученикам</summary><table class="metrics-table"><thead><tr><th>Ученик</th><th>Проведено</th><th>Запланировано</th></tr></thead>
-  <tbody>${[...byPupil].sort(([a],[b])=>name(a).localeCompare(name(b),'ru')).map(([id,{done,planned}])=>
-   `<tr><th scope="row">${esc(name(id))}${profiles.get(id)?.test?' · тестовый':''}</th><td>${money(done)}</td><td>${money(planned)}</td></tr>`).join('')}</tbody></table></details>`:''}</article>`;
+  <h3>Начисления по ученикам</h3>
+  ${financeChart([...byPupil].sort((a,b)=>b[1].done-a[1].done||b[1].planned-a[1].planned)
+   .map(([id,amount])=>({label:name(id),color:pupilColor(id),...amount})),'Начисления по ученикам')}</article>`;
 }
 const localDate=()=>zonedNow().slice(0,10);
 const isoDay=date=>date.toISOString().slice(0,10);
@@ -1487,30 +1561,43 @@ let detailId=null,archiveSort='new',archiveSearch='';const statusLabel=s=>({plan
 let studentWeek=null;
 const shortDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 
+let monthView=false,studentMonth=null;
+function adjacentMonth(month,step){
+ return isoDay(new Date(Date.UTC(+month.slice(0,4),+month.slice(5,7)-1+step,1))).slice(0,7);
+}
 function changeStudentWeek(step){
+ if(monthView){
+  studentMonth=step===0?localDate().slice(0,7):adjacentMonth(studentMonth,step);
+  render();return;
+ }
  studentWeek=step===0?monday(localDate()):shiftDay(studentWeek,step*7);
  render();
 }
 function studentSchedule(){
  const today=localDate();
  studentWeek??=monday(today);
- const dates=dayNames.map((_,day)=>shiftDay(studentWeek,day));
+ studentMonth??=today.slice(0,7);
+ const start=monthView?studentMonth+'-01':studentWeek;
+ const length=monthView?+shiftDay(adjacentMonth(studentMonth,1)+'-01',-1).slice(8):7;
+ const dates=Array.from({length},(_,day)=>shiftDay(start,day));
  const slots=new Map(dates.map(date=>[date,[]]));
  for(const slot of state.schedule)slots.get(slot.start.slice(0,10))?.push(slot);
- const cards=dates.map((date,index)=>`<section class="student-day ${date===today?'today':''}" aria-label="${dayNames[index]} ${shortDate(date)}">
- <h3>${shortDays[index]} <time datetime="${date}">${shortDate(date)}</time></h3>
+ const cards=dates.map(date=>`<section class="student-day ${date===today?'today':''}" aria-label="${dayNames[weekday(date)]} ${shortDate(date)}">
+ <h3>${shortDays[weekday(date)]} <time datetime="${date}">${shortDate(date)}</time></h3>
  ${slots.get(date).map(slot=>{
    const homework=state.lessons.find(item=>item.id===slot.lesson),due=deadlineStatus(homework);
    return `<button class="student-lesson ${esc(slot.status)}" onclick="openCalendarLesson(${slot.id})">
     <small>${esc(slot.start.slice(11,16))}</small>
     <strong>${esc(slot.title)}</strong><small>${esc(statusLabel(slot.status))}${slot.rescheduled_from?' с '+esc(formatStart(slot.rescheduled_from)):''}</small>
     ${newHomework(homework)?'<span class="homework-new">Новая домашка</span>':''}${due?`<small>ДЗ · ${due}</small>`:''}</button>`;
- }).join('')||'<p class="no-lessons">Нет уроков</p>'}</section>`).join('');
+ }).join('')||(monthView?'':'<p class="no-lessons">Нет уроков</p>')}</section>`);
+ const grid=monthView?[0,7,14,21].map(first=>`<div class="student-month-row">${cards.slice(first,first===21?length:first+7).join('')}</div>`).join(''):cards.join('');
 
  return `<article class="student-calendar"><header class="student-calendar-head">
- <div><h2>Расписание на неделю</h2><p>${shortDate(dates[0])}–${shortDate(dates[6])} · ${weekText(studentWeek)} · ${esc(zoneLabel())}</p></div>
- <div><button aria-label="Предыдущая неделя" onclick="changeStudentWeek(-1)">‹</button><button onclick="changeStudentWeek(0)">Сегодня</button><button aria-label="Следующая неделя" onclick="changeStudentWeek(1)">›</button></div>
- </header><div class="student-week">${cards}</div></article>
+ <div><h2>Расписание</h2><p>${shortDate(dates[0])}–${shortDate(dates.at(-1))}${monthView?'':' · '+weekText(studentWeek)} · ${esc(zoneLabel())}</p></div>
+ <div><button aria-pressed="${!monthView}" onclick="monthView=false;render()">Неделя</button><button aria-pressed="${monthView}" onclick="monthView=true;render()">Месяц</button></div>
+ <div><button aria-label="Предыдущий период" onclick="changeStudentWeek(-1)">‹</button><button onclick="changeStudentWeek(0)">Сегодня</button><button aria-label="Следующий период" onclick="changeStudentWeek(1)">›</button></div>
+ </header><div class="${monthView?'student-month':'student-week'}">${grid}</div></article>
  ${activeHomework()}`;
 }
 let taskImageZoom=Number(localStorage.getItem('task-image-zoom'))||100;
@@ -1609,7 +1696,10 @@ function archiveView(teacher){
  ${student?`<button onclick="showPupilStats(${student})">Статистика ученика</button>`:''}`:''}
  <input aria-label="Поиск по архиву" placeholder="Поиск" value="${esc(archiveSearch)}" onchange="archiveSearch=this.value;render()">
  <select aria-label="Порядок" onchange="archiveSort=this.value;render()"><option value="new" ${archiveSort==='new'?'selected':''}>Сначала новые</option><option value="old" ${archiveSort==='old'?'selected':''}>Сначала старые</option><option value="az" ${archiveSort==='az'?'selected':''}>По алфавиту</option></select></article>
- ${!teacher||student?lessons.map(lesson=>summary(lesson,teacher)).join(''):''}`;
+ ${!teacher&&state.lessons.some(lesson=>lesson.course==='python'&&(lesson.filename||lesson.homework_filename))?
+  [['ege','ЕГЭ'],['python','Python']].map(([course,label])=>`<details class="archive-folder" ${course==='ege'?'open':''}><summary>${label}</summary>
+   ${lessons.filter(lesson=>(lesson.course==='python'?'python':'ege')===course).map(lesson=>summary(lesson,false)).join('')||'<p>Материалов нет.</p>'}</details>`).join(''):
+  !teacher||student?lessons.map(lesson=>summary(lesson,teacher)).join(''):''}`;
 }
 function downloadMock(id){
  const lesson=state.lessons.find(item=>item.id===id);

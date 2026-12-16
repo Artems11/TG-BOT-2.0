@@ -80,7 +80,7 @@ db.execute('CREATE TABLE IF NOT EXISTS python_submissions(lesson INTEGER PRIMARY
 db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(correction_of) WHERE correction_of IS NOT NULL')
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
-BUILD='0.5.6'
+BUILD='0.5.7'
 UPDATED_AT='2026-12-14'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
@@ -820,7 +820,8 @@ async def state(r):
    slot['start']=local_time(slot['start'],zone).isoformat(timespec='minutes')
    if slot['rescheduled_from']:slot['rescheduled_from']=local_time(slot['rescheduled_from'],zone).isoformat(timespec='minutes')
  offset=int(datetime.now(zone).utcoffset().total_seconds()//60)-180
- return web.json_response({'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'mock_topics':mock_topics() if u in ADMINS else [],'ready_mock_topics':[topic for topic in mock_topics() if mock_ready(template_record(topic))] if u in ADMINS else [],'server_time':int(time.time()),'version':BUILD,'updated_at':UPDATED_AT,'python_topics':list(PYTHON_TOPICS),'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
+ public_mocks=[topic for topic in mock_topics() if mock_ready(template_record(topic))]
+ return web.json_response({'public_mocks':public_mocks,'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'mock_topics':mock_topics() if u in ADMINS else [],'server_time':int(time.time()),'version':BUILD,'updated_at':UPDATED_AT,'python_topics':list(PYTHON_TOPICS),'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -888,6 +889,23 @@ async def upload_inner(r):
 
 async def start_mock(r):
  uid=auth(r); data=await r.json()
+ st=student(r,uid)
+ if 'topic' in data:
+  topic=data['topic']
+  if not isinstance(topic,str) or topic not in mock_topics():raise web.HTTPNotFound()
+  template=template_record(topic)
+  if not mock_ready(template):raise web.HTTPNotFound()
+  existing=rows('SELECT id FROM lessons WHERE student=? AND topic=? ORDER BY id DESC LIMIT 1',st,topic)
+  if existing:return web.json_response({'ok':True,'id':existing[0]['id']})
+  now=iso_time(moscow_stamp())
+  with db:
+   lid=db.execute("""INSERT INTO lessons
+    (student,title,file,filename,topic,course,has_homework,task_snapshot,homework_filename,homework_localfile,issued_at,viewed_at,mock_ends_at)
+    VALUES (?,?,'','',?,'ege',1,?,?,?,?,?,?)""",
+    (st,topic.removeprefix(MOCK_PREFIX),topic,template['tasks'],template['filename'],template['localfile'],now,now,int(time.time())+MOCK_DURATION)).lastrowid
+   db.execute("""INSERT INTO homework_attachments(lesson,kind,filename,content)
+    SELECT ?,'assignment',filename,content FROM mock_materials WHERE pdf=?""",(lid,template['localfile']))
+  return web.json_response({'ok':True,'id':lid})
  try:lid=int(data['lesson'])
  except (KeyError,ValueError,TypeError):raise web.HTTPBadRequest()
  matches=rows('SELECT * FROM lessons WHERE id=? AND student=?',lid,student(r,uid))
@@ -896,7 +914,8 @@ async def start_mock(r):
  if lesson['submitted_at']:raise web.HTTPConflict(text='Пробник уже завершён')
  deadline=lesson['deadline']
  if not lesson['mock_ends_at'] and deadline and datetime.fromisoformat(deadline)<=moscow_stamp():
-  raise web.HTTPConflict(text='Срок сдачи пробника истёк')
+  if lesson['topic'] not in mock_topics() or not mock_ready(template_record(lesson['topic'])):
+   raise web.HTTPConflict(text='Срок сдачи пробника истёк')
  write('UPDATE lessons SET mock_ends_at=? WHERE id=? AND mock_ends_at IS NULL',int(time.time())+MOCK_DURATION,lid)
  return web.json_response({'ok':True})
 
