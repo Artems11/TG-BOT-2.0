@@ -46,6 +46,8 @@ db.execute("""CREATE TABLE IF NOT EXISTS homework_files(
 db.execute("CREATE TABLE IF NOT EXISTS user_timezones(uid INTEGER PRIMARY KEY, zone TEXT NOT NULL)")
 db.execute("""CREATE TABLE IF NOT EXISTS menu_preferences(
  uid INTEGER NOT NULL, role TEXT NOT NULL, preferences TEXT NOT NULL, PRIMARY KEY(uid,role))""")
+db.execute("""CREATE TABLE IF NOT EXISTS homework_reports(
+ id INTEGER PRIMARY KEY, lesson INTEGER NOT NULL, task TEXT NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL)""")
 for table,column,definition in (
  ('schedule','rescheduled_from','TEXT'),
  ('schedule','lesson_topic',"TEXT NOT NULL DEFAULT ''"),
@@ -82,7 +84,7 @@ db.execute('CREATE TABLE IF NOT EXISTS python_submissions(lesson INTEGER PRIMARY
 db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(correction_of) WHERE correction_of IS NOT NULL')
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
-BUILD='0.5.8'
+BUILD='0.5.9'
 UPDATED_AT='2026-12-14'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
@@ -191,7 +193,7 @@ async def menu_settings(r):
  default=MENU_SECTIONS[role]
  if (not isinstance(order,list) or len(order)!=len(default) or
      not all(isinstance(item,str) for item in order) or set(order)!=set(default) or
-     data.get('position') not in ('bottom','top','side') or data.get('style') not in ('both','icons','text')):
+     data.get('position') not in ('bottom','top','side','left','right') or data.get('style') not in ('both','icons','text')):
   raise web.HTTPBadRequest(text='Проверьте настройки меню')
  preferences={key:data[key] for key in ('order','position','style')}
  conflict='DO NOTHING' if data.get('migrate') is True else 'DO UPDATE SET preferences=excluded.preferences'
@@ -807,6 +809,30 @@ async def view_homework(r):
           AND issued_at IS NOT NULL AND viewed_at IS NULL""",iso_time(moscow_stamp()),lid,student(r,uid))
  return web.json_response({'ok':True})
 
+async def report_homework(r):
+ uid=auth(r)
+ data=await r.json()
+ if not isinstance(data,dict):raise web.HTTPBadRequest()
+ lid,task,description=data.get('lesson'),data.get('task',''),data.get('description')
+ if type(lid) is not int or not isinstance(task,str) or not isinstance(description,str) or not 1<=len(description.strip())<=2000:
+  raise web.HTTPBadRequest(text='Опишите ошибку, до 2000 символов')
+ st=student(r,uid)
+ matches=rows('SELECT * FROM lessons WHERE id=? AND student=? AND has_homework=1',lid,st)
+ if not matches:raise web.HTTPNotFound()
+ lesson=matches[0]
+ if task:
+  if lesson['course']=='python':
+   source,_=homework_source(lesson)
+   tasks=await python_prototypes(lesson['topic'],homework_pdf_path(source))
+  else:tasks=lesson_tasks(lesson)
+  if task not in tasks:raise web.HTTPBadRequest(text='Задание не найдено')
+ with db:
+  saved=db.execute("""INSERT INTO homework_reports(lesson,task,description,created_at)
+   SELECT id,?,?,? FROM lessons WHERE id=? AND student=?""",
+   (task,description.strip(),iso_time(moscow_stamp()),lid,st))
+  if not saved.rowcount:raise web.HTTPNotFound()
+ return web.json_response({'ok':True})
+
 async def state(r):
  u=auth(r); s=student(r,u); ls=rows('SELECT id,title,filename,topic,student,deadline,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile,localfile,issued_at,viewed_at,submitted_at,deadline_days,correction_of,mock_ends_at FROM lessons WHERE student=? ORDER BY id DESC',s)
  for l in ls:
@@ -852,7 +878,9 @@ async def state(r):
    if slot['rescheduled_from']:slot['rescheduled_from']=local_time(slot['rescheduled_from'],zone).isoformat(timespec='minutes')
  offset=int(datetime.now(zone).utcoffset().total_seconds()//60)-180
  public_mocks=[topic for topic in mock_topics() if mock_ready(template_record(topic))]
- return web.json_response({'public_mocks':public_mocks,'menu_preferences':saved_menu_preferences(u),'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'mock_topics':mock_topics() if u in ADMINS else [],'server_time':int(time.time()),'version':BUILD,'updated_at':UPDATED_AT,'python_topics':list(PYTHON_TOPICS),'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
+ reports=rows('''SELECT hr.task,hr.description,hr.created_at,l.title,l.student
+  FROM homework_reports hr JOIN lessons l ON l.id=hr.lesson ORDER BY hr.id DESC''') if u in ADMINS and r.query.get('preview')!='1' else []
+ return web.json_response({'homework_reports':reports,'public_mocks':public_mocks,'menu_preferences':saved_menu_preferences(u),'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'mock_topics':mock_topics() if u in ADMINS else [],'server_time':int(time.time()),'version':BUILD,'updated_at':UPDATED_AT,'python_topics':list(PYTHON_TOPICS),'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -1385,7 +1413,7 @@ def purge_student_records(where,ids):
  with closing(sqlite3.connect(backup)) as copy:
   db.backup(copy)
  with db:
-  for table in ('attempts','drafts','homework_files','homework_attachments','python_submissions','python_task_submissions','schedule','lessons','payments','plans','invites'):
+  for table in ('attempts','drafts','homework_files','homework_attachments','homework_reports','python_submissions','python_task_submissions','schedule','lessons','payments','plans','invites'):
    db.execute(f'DELETE FROM {table}')
   for table in ('sessions','login_codes'):
    db.execute(f'DELETE FROM {table} WHERE uid {where}',ids)
@@ -1412,7 +1440,7 @@ async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Con
 def create_app():
  close_preexisting_homework()
  app=web.Application(client_max_size=46*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.get('/api/menu-settings',menu_settings),web.post('/api/menu-settings',menu_settings),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/api/mock-download',download_mock),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.get('/api/menu-settings',menu_settings),web.post('/api/menu-settings',menu_settings),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/api/mock-download',download_mock),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/homework-report',report_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def wait_for_bot_api(bot):

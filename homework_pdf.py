@@ -14,15 +14,18 @@ def page_layout(path, topic, keys, python=False):
     if topic.startswith('Пробник · '):
         pages = list(range(1, len(texts) + 1))
         labelled = {}
+        current = None
         for page, text in enumerate(texts, 1):
             match = re.match(r'\s*#\s*(\d{1,2})\b', text)
             if match:
                 key = match[1]
-                if key in labelled:
+                if key not in keys or (key in labelled and key != current):
                     break
-                labelled[key] = [page]
+                current = key
+            if current is not None:
+                labelled.setdefault(current, []).append(page)
         else:
-            if set(labelled) == set(keys):
+            if tuple(labelled) == tuple(keys):
                 return {'pages': pages, 'tasks': labelled}
         if len(pages) in (len(keys), len(keys) + 1):
             # A complete mock has 27 question slides and may have a title slide.

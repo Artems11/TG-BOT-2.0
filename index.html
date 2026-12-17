@@ -251,17 +251,17 @@ main{display:flex;flex-direction:column;min-height:calc(100dvh - 116px)}
 #nav[data-position=top]{top:0;bottom:auto;border-top:0;border-bottom:1px solid var(--line)}
 body[data-menu-position=top]{padding-top:112px}
 body[data-menu-position=top] .template-save{top:106px}
-#nav[data-position=side]{inset:0 auto 0 0;width:145px;justify-content:flex-start;align-content:flex-start;flex-direction:column;flex-wrap:nowrap;overflow:auto;border-right:1px solid var(--line)}
-#nav[data-position=side] button{justify-content:flex-start;flex-shrink:0;text-align:left;width:100%}
-body[data-menu-position=side]{padding-left:161px}
+#nav:is([data-position=left],[data-position=right]){inset:0 auto 0 0;width:145px;justify-content:flex-start;align-content:flex-start;flex-direction:column;flex-wrap:nowrap;overflow:auto;border-right:1px solid var(--line)}
+#nav:is([data-position=left],[data-position=right]) button{justify-content:flex-start;flex-shrink:0;text-align:left;width:100%}
+body[data-menu-position=left]{padding-left:161px}
 #nav[data-view=icons] span,#nav[data-view=text] svg{display:none}
 #nav[data-view=icons] button{min-width:37px}
-#nav[data-position=side][data-view=icons]{width:58px}
-body[data-menu-position=side]:has(#nav[data-view=icons]){padding-left:69px}
-@media(max-width:600px){#nav[data-position=side]{width:62px}#nav[data-position=side] span{font-size:10px;overflow-wrap:anywhere}#nav[data-position=side] button{flex-direction:column;justify-content:center;text-align:center;padding:5px 1px}body[data-menu-position=side]{padding-left:68px}}
-.menu-settings{max-width:680px}.menu-settings li{margin:4px 0}.menu-settings li span{display:inline-block;min-width:133px}
+#nav:is([data-position=left],[data-position=right])[data-view=icons]{width:58px}
+body[data-menu-position=left]:has(#nav[data-view=icons]){padding-left:69px}
+@media(max-width:600px){#nav:is([data-position=left],[data-position=right]){width:62px}#nav:is([data-position=left],[data-position=right]) span{font-size:10px;overflow-wrap:anywhere}#nav:is([data-position=left],[data-position=right]) button{flex-direction:column;justify-content:center;text-align:center;padding:5px 1px}body[data-menu-position=left]{padding-left:68px}}
+.menu-settings{max-width:680px;margin-inline:auto}.menu-settings li{margin:4px 0}.menu-settings li span{display:inline-block;min-width:133px}
 .telegram-icon{width:16px;height:16px;margin-right:5px;vertical-align:-2px}
-.student-month{overflow-x:auto}.student-month-row{display:flex;min-width:760px;border-top:1px solid var(--line)}
+.student-month{overflow-x:auto}.student-month-row{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-width:760px;border-top:1px solid var(--line)}
 .student-month-row .student-day{display:block;flex:1;min-width:0;padding:6px;min-height:56px}
 .student-month-row .student-lesson{padding:5px;font-size:12px;overflow-wrap:anywhere}
 .finance-plot{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px;margin:12px 0}
@@ -281,7 +281,25 @@ body[data-menu-position=side]:has(#nav[data-view=icons]){padding-left:69px}
 .menu-handle{cursor:grab;touch-action:none;user-select:none;min-width:42px}
 .menu-dragging .menu-handle{cursor:grabbing}
 .student-month-row{min-height:56px}
-</style><main><div id="status"></div><div id="app"></div><footer class="app-footer"><div id="header-controls"></div><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav><script>
+#nav[data-position=right]{inset:0 0 0 auto;border-right:0;border-left:1px solid var(--line)}
+body[data-menu-position=right]{padding-right:161px}
+body[data-menu-position=right]:has(#nav[data-view=icons]){padding-right:69px}
+@media(max-width:600px){body[data-menu-position=right]{padding-right:68px}}
+.report-button{color:var(--link);padding:4px 8px;vertical-align:middle}
+#homework-report{width:min(480px,92vw);color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:12px}
+#homework-report::backdrop{background:#0007}
+.report-description{white-space:pre-wrap;overflow-wrap:anywhere}
+</style><main><div id="status"></div><div id="app"></div><footer class="app-footer"><div id="header-controls"></div><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav>
+<dialog id="homework-report" aria-labelledby="report-title">
+ <form onsubmit="sendHomeworkReport(event)">
+  <h2 id="report-title">Сообщить об ошибке</h2><p class="report-context"></p>
+  <input type="hidden" name="lesson"><input type="hidden" name="task">
+  <label>Что не так?<textarea name="description" rows="5" maxlength="2000" required autofocus></textarea></label>
+  <p role="status" class="bad"></p>
+  <button type="submit" class="primary">Отправить</button>
+  <button type="button" onclick="this.closest('dialog').close()">Отмена</button>
+ </form>
+</dialog><script>
 const pendingSlot=slot=>slot?.status==='planned'||slot?.status==='rescheduled';
 function assignmentForm(slot){
  return `<article><h2>Завершить занятие</h2><form id="upload">
@@ -729,9 +747,9 @@ async function mountPdfSlides(){
    const linked=layout.tasks[section.dataset.task];
    const pages=linked||layout.pages;
    const inBank=Boolean(section.dataset.topic);
-   const labeled=section.dataset.labeled==='true'||(!inBank&&linked?.length===1);
+   const labeled=section.dataset.labeled==='true'||(!inBank&&Boolean(linked));
    const previousPage=inBank?bankPage:section.dataset.mock==='true'?mockSlidePages.get(section.dataset.lesson):null;
-   const initial=linked&&section.dataset.mock==='true'?linked[0]:layout.pages.includes(previousPage)?previousPage:pages[0];
+   const initial=(inBank?layout.pages:pages).includes(previousPage)?previousPage:pages[0];
    if(inBank)section.homeworkTasks=layout.tasks;
    const chooser=labeled?'':`<label>Слайды домашки<select aria-label="Слайды домашки" onchange="showHomeworkPage(this.closest('section'),Number(this.value))">
    ${layout.pages.map(number=>`<option value="${number}" ${number===initial?'selected':''}>Страница ${number}${linked?.includes(number)?' · этот прототип':''}</option>`).join('')}</select></label>`;
@@ -818,7 +836,7 @@ function pythonHomework(lesson,teacher){
    ${tasks.length?`<div class="numbers" aria-label="Задания Python">${tasks.map((key,index)=>`<button aria-current="${index===position}" data-python-task="${esc(key)}"
     class="${pythonHasAnswer(lesson,key)?(sent?'right':'drafted'):''}" title="${pythonHasAnswer(lesson,key)?(sent?'Ответ отправлен':'Ответ подготовлен'):'Нет ответа'}"
     onclick="selectPythonTask(${index})">${esc(key)}</button>`).join('')}</div>
-    <h4>Задание ${esc(task)}</h4>`:''}
+    <h4>Задание ${esc(task)} ${homeworkReportButton(lesson,task)}</h4>`:''}
    ${pythonAnswerForm(lesson,task,sent)}
    ${tasks.length>1?`<div class="work-navigation"><button onclick="selectPythonTask(${position-1})" ${position===0?'disabled':''}>← Назад</button>
     <button onclick="selectPythonTask(${position+1})" ${position===tasks.length-1?'disabled':''}>Далее →</button></div>`:''}
@@ -1184,7 +1202,7 @@ async function load(draw=true){
  await migrateMenuPreferences();
  if(draw)render();
 }
-function go(p){status.textContent='';if(p==='students'&&p!==page)weeklyStudent=null;page=p;active=null;if(mode==='teacher'&&!['history','pupil-progress'].includes(p)&&student){student=undefined;load().catch(err);return}render()}function switchMode(){status.textContent='';mode=mode==='teacher'?'student':'teacher';student=mode==='student'?state.me:undefined;page=mode==='teacher'?'calendar':'home';active=null;load().catch(err)}function err(e){status.textContent=e.message;status.className='bad';let message=document.querySelector('#lesson-editor[open] .editor-error,#pupil-editor[open] [role=alert]');if(message)message.textContent=e.message}function pick(v){student=v?Number(v):undefined;active=null;load().catch(err)}
+function go(p){status.textContent='';if(p==='students'&&p!==page)weeklyStudent=null;page=p;active=null;if(mode==='teacher'&&p==='history'){load().catch(err);return}if(mode==='teacher'&&!['history','pupil-progress'].includes(p)&&student){student=undefined;load().catch(err);return}render()}function switchMode(){status.textContent='';mode=mode==='teacher'?'student':'teacher';student=mode==='student'?state.me:undefined;page=mode==='teacher'?'calendar':'home';active=null;load().catch(err)}function err(e){status.textContent=e.message;status.className='bad';let message=document.querySelector('#lesson-editor[open] .editor-error,#pupil-editor[open] [role=alert]');if(message)message.textContent=e.message}function pick(v){student=v?Number(v):undefined;active=null;load().catch(err)}
 let selectedSchedule=null,filter='all',sound=localStorage.getItem('sound')!=='off';
 const solved=(l,t)=>protoStats(l,t.id).right>0;const first=l=>{let i=l.tasks.findIndex(t=>!solved(l,t));return i<0?0:i};const count=l=>l.tasks.filter(t=>solved(l,t)).length;
 function openWork(id){
@@ -1225,7 +1243,7 @@ const menuItems={
 function menuPreferences(role=mode,saved=state.menu_preferences[role]||{}){
  const ids=menuItems[role].map(([id])=>id);
  const order=Array.isArray(saved.order)?saved.order.filter(id=>ids.includes(id)):[];
- return {order:[...new Set([...order,...ids])],position:['top','side'].includes(saved.position)?saved.position:'bottom',
+ return {order:[...new Set([...order,...ids])],position:saved.position==='side'?'left':['top','left','right'].includes(saved.position)?saved.position:'bottom',
   style:['icons','text'].includes(saved.style)?saved.style:'both'};
 }
 async function migrateMenuPreferences(){
@@ -1317,7 +1335,7 @@ function menuSettings(){
  const labels=Object.fromEntries(menuItems[mode]);
  const choices=(items,selected)=>items.map(([id,label])=>`<option value="${id}" ${id===selected?'selected':''}>${label}</option>`).join('');
  return `<article class="menu-settings"><h2>Настройки меню</h2>
-  <label>Расположение<select onchange="updateMenu('position',this.value)">${choices([['bottom','Снизу'],['top','Сверху'],['side','Сбоку']],position)}</select></label>
+  <label>Расположение<select onchange="updateMenu('position',this.value)">${choices([['bottom','Снизу'],['top','Сверху'],['left','Слева'],['right','Справа']],position)}</select></label>
   <label>Вид кнопок<select onchange="updateMenu('style',this.value)">${choices([['both','Иконки и подписи'],['icons','Только иконки'],['text','Только подписи']],style)}</select></label>
   <p>Перетащи вкладки за значок ⋮⋮. С клавиатуры работают стрелки ↑ и ↓.</p>
   <ul class="menu-sortable">${order.map((id,index)=>`<li data-menu-item="${id}">
@@ -1327,6 +1345,17 @@ function menuSettings(){
    <span>${labels[id]}</span></li>`).join('')}</ul>
   <button onclick="restoreMenu()">Сбросить настройки меню</button></article>`;
 }
+document.addEventListener('keydown',event=>{
+ if(!state||event.defaultPrevented||event.repeat||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
+    !/^[1-5]$/.test(event.key)||document.querySelector('dialog[open]'))return;
+ const target=event.target;
+ if(target instanceof Element&&target.closest('input,textarea,select,[contenteditable],[role=textbox]'))return;
+ const buttons=document.querySelectorAll('#nav button');
+ const index=Number(event.key)-1;
+ if(index>=menuPreferences().order.length+(mode==='student'?1:0)||!buttons[index])return;
+ event.preventDefault();
+ buttons[index].click();
+});
 function renderMenu(){
  const current=state.lessons.find(lesson=>lesson.id===active);
  const settings=menuPreferences();
@@ -1362,6 +1391,7 @@ function summary(lesson,teacher){
  const totals=attemptTotals(lesson);
  return `<article><h3>${esc(lesson.title)}</h3>
  ${mockResult(lesson)}
+ ${!teacher&&lesson.has_homework&&!lesson.tasks.length&&!lesson.python_tasks?.length?homeworkReportButton(lesson):''}
  ${lesson.tasks.length?`<progress max="${lesson.tasks.length}" value="${count(lesson)}"></progress><p>Решено: ${count(lesson)}/${lesson.tasks.length}${teacher?'':' · '+(totals.right+totals.wrong)+' попыток'}</p>`:''}
  ${teacher?teacherAttempts(lesson):lesson.tasks.length?`<button onclick="openWork(${lesson.id})">${lesson.submitted_at?'Результаты':'Решать'}</button>`:''}
  ${!lesson.mock||lesson.mock_ends_at||lesson.submitted_at||teacher?lessonPdfButtons(lesson)+homeworkFiles(lesson,teacher):''}
@@ -1464,8 +1494,6 @@ function financeView(){
   <h3>Начисления по ученикам</h3>
   ${financeChart([...byPupil].sort((a,b)=>b[1].done-a[1].done||b[1].planned-a[1].planned)
    .map(([id,amount])=>({label:name(id),color:pupilColor(id),...amount})),'Начисления по ученикам')}</section></div>
-  <details><summary>Суммы по периодам</summary><table class="metrics-table"><thead><tr><th>Период</th><th>Проведено</th><th>Запланировано</th></tr></thead>
-  <tbody>${[...buckets].map(([date,{done,planned}])=>`<tr><th scope="row">${label(date)}</th><td>${money(done)}</td><td>${money(planned)}</td></tr>`).join('')}</tbody></table></details>
 </article>`;
 }
 const localDate=()=>zonedNow().slice(0,10);
@@ -1779,6 +1807,7 @@ function archiveView(teacher){
  ${student?`<button onclick="showPupilStats(${student})">Статистика ученика</button>`:''}`:''}
  <input aria-label="Поиск по архиву" placeholder="Поиск" value="${esc(archiveSearch)}" onchange="archiveSearch=this.value;render()">
  <select aria-label="Порядок" onchange="archiveSort=this.value;render()"><option value="new" ${archiveSort==='new'?'selected':''}>Сначала новые</option><option value="old" ${archiveSort==='old'?'selected':''}>Сначала старые</option><option value="az" ${archiveSort==='az'?'selected':''}>По алфавиту</option></select></article>
+ ${teacher?homeworkReports():''}
  ${!teacher&&state.lessons.some(lesson=>lesson.course==='python'&&(lesson.filename||lesson.homework_filename))?
   [['ege','ЕГЭ'],['python','Python']].map(([course,label])=>`<details class="archive-folder" ${course==='ege'?'open':''}><summary>${label}</summary>
    ${lessons.filter(lesson=>(lesson.course==='python'?'python':'ege')===course).map(lesson=>summary(lesson,false)).join('')||'<p>Материалов нет.</p>'}</details>`).join(''):
@@ -1950,6 +1979,39 @@ function downloadMaterial(event,link){
  }
 }
 
+function homeworkReportButton(lesson,task=''){
+ return `<button type="button" class="report-button" title="Сообщить об ошибке" aria-label="Сообщить об ошибке"
+  data-lesson="${lesson.id}" data-task="${esc(task)}" onclick="openHomeworkReport(this)">⚠</button>`;
+}
+function openHomeworkReport(button){
+ const dialog=document.querySelector('#homework-report');
+ const form=dialog.querySelector('form');
+ form.reset();
+ form.elements.lesson.value=button.dataset.lesson;
+ form.elements.task.value=button.dataset.task;
+ dialog.querySelector('.report-context').textContent=button.dataset.task?'Задание № '+button.dataset.task:'Ошибка в домашней работе';
+ dialog.querySelector('[role=status]').textContent='';
+ dialog.showModal();
+}
+async function sendHomeworkReport(event){
+ event.preventDefault();
+ const form=event.currentTarget,button=form.querySelector('button[type=submit]');
+ const data=Object.fromEntries(new FormData(form));
+ button.disabled=true;
+ try{
+  await api('homework-report',{...data,lesson:Number(data.lesson)});
+  form.closest('dialog').close();
+  status.className='ok';status.textContent='Сообщение отправлено преподавателю';
+ }catch(error){form.querySelector('[role=status]').textContent=error.message}
+ finally{button.disabled=false}
+}
+function homeworkReports(){
+ const reports=state.homework_reports||[];
+ if(!reports.length)return '';
+ return `<details class="archive-folder"><summary>Сообщения об ошибках (${reports.length})</summary>
+  ${reports.map(report=>`<article><strong>${esc(name(report.student))} · ${esc(report.title)}${report.task?' · № '+esc(report.task):''}</strong>
+   <small> · ${esc(formatStart(report.created_at))} МСК</small><p class="report-description">${esc(report.description)}</p></article>`).join('')}</details>`;
+}
 function field(lesson,task,index){
  const attempt=lesson.attempts.find(item=>item.task===task.id);
  const correct=solved(lesson,task),locked=Boolean(lesson.submitted_at)||correct;
@@ -1958,7 +2020,7 @@ function field(lesson,task,index){
  const attributes=`id="a${index}" class="${correct?'right':lesson.submitted_at?'wrong':''}" ${locked?'disabled':''} placeholder="Ответ" name="response-${lesson.id}-${esc(task.id)}" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="saveDraft(${lesson.id},${index},this.value)"`;
  const answer=['pair','table','clusters'].includes(task.format)?structuredAnswer(task,lesson,index,value,locked):task.multiline?
   `<textarea ${attributes} rows="4">${esc(value)}</textarea>`:`<input ${attributes} value="${esc(value)}">`;
- return `<section class="work-question" id="work-question-${index}"><label for="a${index}">Задача ${esc(task.id)}</label>
+ return `<section class="work-question" id="work-question-${index}"><label for="a${index}">Задача ${esc(task.id)}</label> ${homeworkReportButton(lesson,task.id)}
   ${materialLink(task)}
   ${lesson.mock?(lesson.files?.assignment||[]).filter(file=>file.task===task.id).map(file=>homeworkFileButton(lesson,'assignment',file,'Скачать')).join(''):''}
   ${answer}
