@@ -291,6 +291,8 @@ body[data-menu-position=right]:has(#nav[data-view=icons]){padding-right:69px}
 #homework-report::backdrop{background:#0007}
 .report-description{white-space:pre-wrap;overflow-wrap:anywhere}
 #nav button[data-shortcut]::before{content:attr(data-shortcut);font-size:.72em;opacity:.72;font-variant-numeric:tabular-nums}
+.mock-downloads{display:flex;align-items:stretch;gap:6px;margin:6px 0}
+.mock-downloads button{flex:1;min-width:0;margin:0;padding:7px;line-height:1.25;overflow-wrap:anywhere}
 </style><main><div id="status"></div><div id="app"></div><footer class="app-footer"><div id="header-controls"></div><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav>
 <dialog id="homework-report" aria-labelledby="report-title">
  <form onsubmit="sendHomeworkReport(event)">
@@ -380,7 +382,7 @@ function studentMocks(){
    <button data-topic="${esc(topic)}" onclick="beginPublicMock(this)">Начать пробник</button></section>`).join('')}
   ${mocks.map(lesson=>`<section class="homework-debt mock-card">
    <div><h3>${esc(lesson.title.replace(/^Пробник · /,''))}</h3>
-   ${lesson.submitted_at?mockResult(lesson):lesson.mock_ends_at?'<p>Пробник начат</p>':state.public_mocks.includes(lesson.topic)?'':`<p>${deadlineStatus(lesson)}</p>`}</div>
+   ${lesson.submitted_at?mockResult(lesson):lesson.mock_ends_at?mockCountdown(lesson):state.public_mocks.includes(lesson.topic)?'':`<p>${deadlineStatus(lesson)}</p>`}</div>
    <button onclick="openWork(${lesson.id})">${lesson.submitted_at?'Результат':lesson.mock_ends_at?'Продолжить':'Открыть пробник'}</button>
   </section>`).join('')}
   ${!mocks.length&&!available.length?'<p>Пробников пока нет.</p>':''}</article>`;
@@ -916,18 +918,31 @@ function mastery(){
 }
 const topicLabel=topic=>state.python_titles?.[topic]||topic;
 let blankFocus=0;
-let mockClockOffset=0,mockClockTimer;
+let mockClockOffset=0,mockClockTimer,mockRefreshPending=false;
 const mockRemaining=end=>Math.max(0,Math.ceil(end-(Date.now()/1000+mockClockOffset)));
+function formatMockTime(seconds){
+ return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+}
+function mockCountdown(lesson){
+ return `<p>Осталось <strong data-mock-end="${lesson.mock_ends_at}">${formatMockTime(mockRemaining(lesson.mock_ends_at))}</strong></p>`;
+}
 function refreshMockClock(){
- const indicator=document.querySelector('[data-mock-end]');
- if(!indicator)return;
- const left=mockRemaining(Number(indicator.dataset.mockEnd));
- indicator.textContent=[Math.floor(left/3600),Math.floor(left/60)%60,left%60].map(n=>String(n).padStart(2,'0')).join(':');
- if(!left){
-  clearInterval(mockClockTimer);
-  document.querySelectorAll('.work-sidebar input, .work-sidebar textarea, [data-submit-answers]').forEach(field=>{field.disabled=true});
-  setTimeout(()=>load().catch(err),1100);
+ const expired=[];
+ for(const indicator of document.querySelectorAll('[data-mock-end]')){
+  const left=mockRemaining(Number(indicator.dataset.mockEnd));
+  indicator.textContent=formatMockTime(left);
+  if(!left)expired.push(indicator);
  }
+ if(!expired.length||mockRefreshPending)return;
+ if(page==='work'){
+  document.querySelectorAll('.work-sidebar input, .work-sidebar textarea, [data-submit-answers]').forEach(field=>{field.disabled=true});
+ }
+ mockRefreshPending=true;
+ setTimeout(async()=>{
+  try{
+   if(expired.some(indicator=>indicator.isConnected))await load();
+  }catch(error){err(error)}finally{mockRefreshPending=false}
+ },1100);
 }
 async function startMock(id,button){
  if(!confirm('Начать пробник? Таймер на 3 часа 55 минут продолжит идти, даже если закрыть вкладку.'))return;
@@ -957,9 +972,11 @@ function workView(lesson){
   <section class="work-sidebar">
 
   <h2>${esc(lesson.title)}</h2>
-  ${lesson.mock&&!lesson.submitted_at?`<p>Осталось <strong data-mock-end="${lesson.mock_ends_at}"></strong></p>`:`<p>${count(lesson)} из ${lesson.tasks.length} решено</p>`}
-  ${lesson.mock&&lesson.files?.assignment?.length?`<button class="primary" onclick="downloadMock(${lesson.id})">Скачать все файлы ZIP</button>`:''}
-  ${lessonPdfButtons(lesson)}
+  ${lesson.mock&&!lesson.submitted_at?mockCountdown(lesson):`<p>${count(lesson)} из ${lesson.tasks.length} решено</p>`}
+  ${lesson.mock?`<div class="mock-downloads">
+   ${lesson.files?.assignment?.length?`<button class="primary" onclick="downloadMock(${lesson.id})">Скачать все файлы ZIP</button>`:''}
+   ${lessonPdfButtons(lesson)}
+  </div>`:lessonPdfButtons(lesson)}
   ${nav}
   ${blank?lesson.tasks.map((item,index)=>field(lesson,item,index)).join(''):
    `${variant?`<h3>Вариант ${variant} · задания 19–21</h3>`:''}
@@ -1013,7 +1030,7 @@ function pendingAnswers(lesson){
 function submissionBar(lesson){
  if(lesson.submitted_at)return checkOutcome(lesson);
  return `<div class="work-submit"><p data-answer-count>${answerCount(lesson)}</p>
-  <button class="primary" data-submit-answers onclick="submitAllAnswers(${lesson.id},this)">Отправить на проверку</button>
+  <button class="primary" data-submit-answers onclick="submitAllAnswers(${lesson.id},this)">${lesson.mock?'Завершить экзамен досрочно':'Отправить на проверку'}</button>
   <p role="status" data-submit-message></p></div>`;
 }
 function answerCount(lesson){
@@ -1047,7 +1064,7 @@ async function submitAllAnswers(id,button){
  if(lesson.submitted_at)return;
  const missing=pendingAnswers(lesson);
  if(lesson.mock){
-  if(!confirm((missing.length?'Без ответа: '+missing.length+'. ':'')+'Завершить пробник и проверить ответы?'))return;
+  if(!confirm((missing.length?'Без ответа: '+missing.length+'. ':'')+'Завершить экзамен досрочно? Ответы будут отправлены на проверку.'))return;
  }else if(missing.length&&!confirm('Без ответа: '+missing.length+'. Эти номера попадут в работу над ошибками. Отправить?'))return;
  submittingAnswers=true;button.disabled=true;
  const answers=Object.fromEntries(lesson.tasks.filter(task=>!solved(lesson,task)).map(task=>[task.id,lesson.drafts[task.id]??'']));
