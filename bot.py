@@ -84,8 +84,8 @@ db.execute('CREATE TABLE IF NOT EXISTS python_submissions(lesson INTEGER PRIMARY
 db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(correction_of) WHERE correction_of IS NOT NULL')
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
-BUILD='0.5.9'
-UPDATED_AT='2026-12-14'
+# Update the version and its release date together.
+BUILD, UPDATED_AT = '0.5.10', '2026-12-17'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]

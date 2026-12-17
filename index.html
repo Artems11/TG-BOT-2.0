@@ -96,7 +96,7 @@ progress,input[type=range]{accent-color:var(--accent)}
 .image-controls input{width:125px;margin:0;padding:0}
 .image-controls output{min-width:3em;font-variant-numeric:tabular-nums}
 .image-controls button{margin:0;padding:6px 9px}
-.task-image-viewport{max-height:58vh;overflow:auto;overscroll-behavior:contain}
+.task-image-viewport{max-height:58vh;overflow:auto;overscroll-behavior-x:contain;overscroll-behavior-y:auto}
 .task-image-viewport a{display:block;width:var(--zoom)}
 .task-image-viewport img{display:block;width:100%;height:auto}
 .task-submission{margin:10px 0}
@@ -262,7 +262,8 @@ body[data-menu-position=left]:has(#nav[data-view=icons]){padding-left:69px}
 .menu-settings{max-width:680px;margin-inline:auto}.menu-settings li{margin:4px 0}.menu-settings li span{display:inline-block;min-width:133px}
 .telegram-icon{width:16px;height:16px;margin-right:5px;vertical-align:-2px}
 .student-month{overflow-x:auto}.student-month-row{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-width:760px;border-top:1px solid var(--line)}
-.student-month-row .student-day{display:block;flex:1;min-width:0;padding:6px;min-height:56px}
+.student-month-row .student-day{display:block;min-width:0;padding:6px;min-height:56px}
+.student-month-row .student-day:last-child:not(:nth-child(7)){border-right:1px solid var(--line)}
 .student-month-row .student-lesson{padding:5px;font-size:12px;overflow-wrap:anywhere}
 .finance-plot{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px;margin:12px 0}
 .finance-axis{display:flex;flex-direction:column;justify-content:space-between;height:180px;text-align:right}
@@ -289,6 +290,7 @@ body[data-menu-position=right]:has(#nav[data-view=icons]){padding-right:69px}
 #homework-report{width:min(480px,92vw);color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:12px}
 #homework-report::backdrop{background:#0007}
 .report-description{white-space:pre-wrap;overflow-wrap:anywhere}
+#nav button[data-shortcut]::before{content:attr(data-shortcut);font-size:.72em;opacity:.72;font-variant-numeric:tabular-nums}
 </style><main><div id="status"></div><div id="app"></div><footer class="app-footer"><div id="header-controls"></div><small id="release-info"></small><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav>
 <dialog id="homework-report" aria-labelledby="report-title">
  <form onsubmit="sendHomeworkReport(event)">
@@ -499,7 +501,7 @@ function downloadBankPdf(){
 function lessonPdfButtons(lesson){
  const lessonPdf=lesson.filename?`<button onclick="openPDF(${lesson.id})">Открыть PDF</button>`:'';
  if(!lesson.homework_filename||lesson.same_pdf)return lessonPdf;
- return lessonPdf+`<button onclick="openPDF(${lesson.id},true)">Открыть PDF домашки</button>`;
+ return lessonPdf+`<button onclick="openPDF(${lesson.id},true)">${lesson.mock?'Скачать PDF пробника':'Открыть PDF домашки'}</button>`;
 }
 function lessonTopicField(value,title=''){
  return `<label>Тема урока<select name="lesson_topic" onchange="this.form.elements.title.hidden=!!this.value;this.form.elements.title.disabled=!!this.value;this.form.elements.title.required=!this.value">${topics(value,'Своя тема')}</select></label>
@@ -1347,12 +1349,12 @@ function menuSettings(){
 }
 document.addEventListener('keydown',event=>{
  if(!state||event.defaultPrevented||event.repeat||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
-    !/^[1-5]$/.test(event.key)||document.querySelector('dialog[open]'))return;
+    !/^[1-9]$/.test(event.key)||document.querySelector('dialog[open]'))return;
  const target=event.target;
  if(target instanceof Element&&target.closest('input,textarea,select,[contenteditable],[role=textbox]'))return;
  const buttons=document.querySelectorAll('#nav button');
  const index=Number(event.key)-1;
- if(index>=menuPreferences().order.length+(mode==='student'?1:0)||!buttons[index])return;
+ if(!buttons[index])return;
  event.preventDefault();
  buttons[index].click();
 });
@@ -1371,6 +1373,12 @@ function renderMenu(){
  }).join('')+menuButton('Настройки','settings',"go('menu-settings')",page==='menu-settings')+
   (state.admin?menuButton('Сменить роль','switch','switchMode()'):'')+
   (!tg.initData?menuButton('Выйти','logout',"api('logout',{}).then(()=>location.reload())"):'');
+ nav.querySelectorAll('button').forEach((button,index)=>{
+  const shortcut=String(index+1);
+  button.dataset.shortcut=shortcut;
+  button.setAttribute('aria-keyshortcuts',shortcut);
+  button.title+=` · ${shortcut}`;
+ });
 }
 function render(){syncCabinetHistory();renderFooter();renderMenu();let html='';
 if(mode==='teacher'){
