@@ -85,7 +85,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.5.12', '2026-12-18'
+BUILD, UPDATED_AT = '0.5.13', '2026-12-18'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -1478,11 +1478,14 @@ async def pdf(r):
  if not l['file']:raise web.HTTPNotFound()
  import io
  buf=io.BytesIO();await bot.download(l['file'],destination=buf);return web.Response(body=buf.getvalue(),content_type='application/pdf',headers=headers)
+async def about(r):
+ return web.FileResponse(ROOT/'static'/'about.html',headers={'Cache-Control':'no-cache'})
+
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 def create_app():
  close_preexisting_homework()
  app=web.Application(client_max_size=46*1024**2)
- app.add_routes([web.get('/',index),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.get('/api/menu-settings',menu_settings),web.post('/api/menu-settings',menu_settings),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/api/mock-download',download_mock),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/homework-report',report_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/about',about),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.get('/api/menu-settings',menu_settings),web.post('/api/menu-settings',menu_settings),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/api/mock-download',download_mock),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/homework-report',report_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def wait_for_bot_api(bot):

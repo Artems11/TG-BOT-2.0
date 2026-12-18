@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><title>Просто Инфа</title><link rel="icon" type="image/png" sizes="128x128" href="/static/favicon.png"><meta name="viewport" content="width=device-width,initial-scale=1"><script>document.documentElement.dataset.theme=localStorage.getItem("theme")||"light";document.documentElement.dataset.garland=localStorage.getItem("garland")||"on"</script><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Просто Инфа</title><link rel="icon" type="image/png" sizes="128x128" href="/static/favicon.png"><meta name="viewport" content="width=device-width,initial-scale=1"><script>document.documentElement.dataset.theme=localStorage.getItem("theme")||"light";document.documentElement.dataset.garland=localStorage.getItem("garland")||"on";document.documentElement.dataset.garlandGlow=localStorage.getItem("garland-glow")||"on"</script><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
 *{box-sizing:border-box}body{margin:0;background:#101522;color:#edf1fa;font:16px system-ui;padding:20px 16px 100px}main{max-width:1250px;margin:auto}h1{font-size:27px;margin:12px 0}small,p{color:#a7b3c9}article{background:#1b2334;border:1px solid #303b51;border-radius:18px;padding:16px;margin:12px 0}button,input,select,textarea{font:inherit;border-radius:11px;padding:12px;border:1px solid #39465f;color:inherit;background:#252f44;max-width:100%}input,select,textarea{width:100%;margin:5px 0 12px}button{cursor:pointer;margin:4px 4px 4px 0}button.primary{background:#6259dc;border:0}img{width:100%;border-radius:8px;background:white}nav{position:fixed;bottom:0;left:0;right:0;background:#192133;padding:12px;text-align:center}label{font-size:14px;color:#b9c4da}.ok{color:#71e5aa}.bad{color:#ff9292}progress{width:100%;accent-color:#7d72f3}a{color:#a8b7ff}input{min-width:0;resize:none}.right{background:#16382c;border-color:#22c55e}.wrong{background:#40252e;border-color:#ef4444}nav{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:8px}nav button{font-size:13px;padding:8px;margin:0}body{padding-bottom:140px}.numbers button{min-width:38px}.slot{display:block;width:100%;text-align:left}  .journal{overflow:auto;max-height:65vh}.journal table{border-collapse:separate;border-spacing:3px;min-width:100%;font-size:13px}.journal td,.journal th{min-width:140px;padding:8px;background:#252f44;vertical-align:top}.journal th:first-child,.journal td:first-child{position:sticky;left:0;z-index:1;min-width:150px;background:#303b51}.journal th{position:sticky;top:0;z-index:2}.journal button{width:100%;text-align:left;font-size:13px;padding:8px}.journal .completed{background:#164333}.journal .cancelled{background:#4b252d}.journal .planned{background:#252f44}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.toolbar>*{width:auto}.metrics{display:flex;flex-wrap:wrap;gap:12px}.metrics article{flex:1;min-width:150px}@media(min-width:900px){body{padding:24px 32px 100px}nav button{font-size:15px}} body{background:#f4f6f5;color:#182b24}main{max-width:1520px}article{background:white;border-color:#dbe4df;border-radius:12px}small,p,label{color:#50635a}
 button,input,select,textarea{background:#fff;border-color:#cddbd3;border-radius:7px}button:hover{border-color:#3b8565}button.primary{background:#176447;color:white}.ok{color:#176447}.bad{color:#a12739}.right{background:#e3f5e9}.wrong{background:#fce7eb}a{color:#176447}
 nav{z-index:5;background:#fff;border-top:1px solid #dbe4df}nav button{padding:9px 13px}#status:not(:empty){padding:8px 0}
@@ -286,19 +286,22 @@ body[data-menu-position=right]:has(#nav[data-view=icons]){padding-right:69px}
 #nav button[data-shortcut]::before{content:attr(data-shortcut);font-size:.72em;opacity:.72;font-variant-numeric:tabular-nums}
 .mock-downloads{display:flex;align-items:stretch;gap:6px;margin:6px 0}
 .mock-downloads button{flex:1;min-width:0;margin:0;padding:7px;line-height:1.25;overflow-wrap:anywhere}
-.garland{position:relative;display:flex;justify-content:space-around;overflow:hidden;height:26px;margin:-12px 0 8px;pointer-events:none}
+.garland{position:absolute;inset:5px 0 auto;display:flex;justify-content:space-between;overflow:hidden;height:28px;pointer-events:none}
+html[data-garland=on] main{padding-top:25px}
+body[data-menu-position=top] .garland{top:89px}
 .garland::before{content:'';position:absolute;inset:1px -5px auto;border-top:2px solid #406a56}
-.garland i{position:relative;margin-top:8px;width:8px;height:12px;border-radius:4px 4px 7px 7px;background:var(--bulb,#f9c859);box-shadow:0 0 7px var(--bulb,#f9c859)}
+.garland i{position:relative;margin-top:8px;width:8px;height:12px;border-radius:4px 4px 7px 7px;background:var(--bulb,#f9c859);box-shadow:none}
 .garland i::before{content:'';position:absolute;width:4px;height:6px;top:-6px;left:2px;background:#406a56}
 .garland i:nth-child(4n+2){--bulb:#e96e78}.garland i:nth-child(4n+3){--bulb:#68bfc3}.garland i:nth-child(4n){--bulb:#89ca75}
 html[data-garland=off] .garland{display:none}
-.appearance-controls{display:flex;align-items:center;gap:12px}
+html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859),0 0 14px 3px var(--bulb,#f9c859)}
+.appearance-controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .appearance-controls input{width:auto;margin:0 4px 0 0;vertical-align:middle}
 .general-settings{border-bottom:1px solid var(--line);margin-bottom:16px;padding-bottom:8px}
 .template-answer .template-files{grid-column:2/-1;min-width:0;margin-bottom:8px}
 .mock-template-grid .template-files{margin-bottom:14px}
 .template-answer>button{grid-column:3;grid-row:1}
-</style><div class="garland" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><main><div id="status"></div><div id="app"></div><footer class="app-footer"><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav>
+</style><div class="garland" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><main><div id="status"></div><div id="app"></div><footer class="app-footer"><a href="/about">Обо мне</a><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav>
 <dialog id="homework-report" aria-labelledby="report-title">
  <form onsubmit="sendHomeworkReport(event)">
   <h2 id="report-title">Сообщить об ошибке</h2><p class="report-context"></p>
@@ -1450,7 +1453,8 @@ function zoneLabel(){return formatOffset(state?.timezone_offset??0)}
 function generalSettings(){
  return `<section class="general-settings"><h3>Оформление и время</h3>
   <div class="appearance-controls"><button id="theme-toggle" class="theme-toggle" onclick="toggleTheme(this)"></button>
-   <label><input type="checkbox" ${document.documentElement.dataset.garland==='off'?'':'checked'} onchange="toggleGarland(this.checked)"> Новогодняя гирлянда</label></div>
+   <label><input type="checkbox" ${document.documentElement.dataset.garland==='off'?'':'checked'} onchange="toggleGarland(this.checked)"> Новогодняя гирлянда</label>
+   <label><input type="checkbox" ${document.documentElement.dataset.garlandGlow==='off'?'':'checked'} onchange="toggleGarlandGlow(this.checked)"> Свечение лампочек</label></div>
   <form onsubmit="saveTimezone(event)"><label>Часовой пояс<select name="offset">${state.timezone_offsets.map(offset=>`<option value="${offset}" ${offset===state.timezone_offset?'selected':''}>${formatOffset(offset)}</option>`).join('')}</select></label>
   <button class="primary">Сохранить пояс</button></form>
   ${mode==='teacher'?`<details class="teacher-options"><summary>Управление журналом</summary>
@@ -1462,6 +1466,10 @@ function generalSettings(){
 function toggleGarland(enabled){
  document.documentElement.dataset.garland=enabled?'on':'off';
  localStorage.setItem('garland',document.documentElement.dataset.garland);
+}
+function toggleGarlandGlow(enabled){
+ document.documentElement.dataset.garlandGlow=enabled?'on':'off';
+ localStorage.setItem('garland-glow',document.documentElement.dataset.garlandGlow);
 }
 function updateThemeButton(button){
  const dark=document.documentElement.dataset.theme==='dark';
