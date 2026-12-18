@@ -85,7 +85,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.5.11', '2026-12-17'
+BUILD, UPDATED_AT = '0.5.12', '2026-12-18'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -113,6 +113,8 @@ MOCK_PREFIX='Пробник · '
 MOCK_NUMBERS=tuple(map(str,range(1,28)))
 MOCK_DURATION=235*60
 EGE_SCALE=(0,7,14,20,27,34,40,43,46,48,51,54,56,59,62,64,67,70,72,75,78,80,83,85,88,90,93,95,98,100)
+db.execute("""CREATE TABLE IF NOT EXISTS template_materials(
+ topic TEXT NOT NULL, task TEXT NOT NULL, filename TEXT NOT NULL, content BLOB NOT NULL)""")
 db.execute('CREATE TABLE IF NOT EXISTS mock_materials(pdf TEXT, filename TEXT, content BLOB)')
 if 'mock_ends_at' not in {row[1] for row in db.execute('PRAGMA table_info(lessons)')}:
  db.execute('ALTER TABLE lessons ADD COLUMN mock_ends_at INTEGER')
@@ -552,12 +554,41 @@ def pdf_field(field):
  filename=''.join(c for c in filename if c.isprintable()).strip()[:180] or 'Презентация.pdf'
  return filename,content
 
+def template_material_names(template):
+ topic=template['topic']
+ names={key:[item['material']] for key,item in json.loads(template['tasks']).items() if item.get('material')}
+ if topic.startswith(MOCK_PREFIX):
+  for item in rows('SELECT filename FROM mock_materials WHERE pdf=?',template['localfile']):
+   filename=mock_material_name(item['filename'])
+   task=mock_material_task(filename)
+   if task:names.setdefault(task,[]).append(filename)
+ replacements={}
+ for item in rows('SELECT task,filename FROM template_materials WHERE topic=? ORDER BY rowid',topic):
+  replacements.setdefault(item['task'],[]).append(item['filename'])
+ return names|replacements
+
 async def get_templates(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  return web.json_response({
-  topic:{'filename':template['filename'],'python':topic in PYTHON_TOPICS,'answers':{key:item['answer'] for key,item in json.loads(template['tasks']).items()}}
+  topic:{'filename':template['filename'],'python':topic in PYTHON_TOPICS,
+         'answers':{key:item['answer'] for key,item in json.loads(template['tasks']).items()},
+         'materials':template_material_names(template)}
   for topic in homework_topics() for template in [template_record(topic)]
  })
+
+def copy_template_materials(lid,template):
+ topic=template['topic']
+ keys=json.loads(template['tasks'])
+ replacements=[item for item in rows(
+  'SELECT task,filename,content FROM template_materials WHERE topic=? ORDER BY rowid',topic) if item['task'] in keys]
+ replaced={item['task'] for item in replacements}
+ files=[('assignment:'+item['task'],item['filename'],item['content']) for item in replacements]
+ if topic.startswith(MOCK_PREFIX):
+  for item in rows('SELECT filename,content FROM mock_materials WHERE pdf=?',template['localfile']):
+   if mock_material_task(mock_material_name(item['filename'])) not in replaced:
+    files.append(('assignment',item['filename'],item['content']))
+ db.executemany('INSERT INTO homework_attachments(lesson,kind,filename,content) VALUES (?,?,?,?)',
+                [(lid,kind,name,content) for kind,name,content in files])
 
 def mock_material_name(name):
  stem,suffix=os.path.splitext(name)
@@ -652,6 +683,14 @@ async def update_template(r):
   else:keys=sorted(answers,key=int)
  except (KeyError,ValueError,TypeError):
   raise web.HTTPBadRequest(text='Укажите ответы ко всем 27 заданиям в правильном формате' if is_mock else 'Проверьте номера и формат ответов. Для № 19–21 в каждом варианте нужны все три ответа.')
+ replacements={}
+ for field_name,field in form.items():
+  if not field_name.startswith('material:') or not getattr(field,'filename',None):continue
+  task=field_name.removeprefix('material:')
+  if task not in answers:raise web.HTTPBadRequest(text='Номер файла должен быть в списке заданий')
+  replacements.setdefault(task,[]).append(read_homework_file(field))
+ if sum(len(content) for files in replacements.values() for _,content in files)>25*1024**2:
+  raise web.HTTPBadRequest(text='Файлы к номерам должны занимать до 25 МБ')
  pdf=pdf_field(form.get('pdf'))
  archive_field=form.get('archive')
  has_archive=is_mock and bool(getattr(archive_field,'filename',None))
@@ -677,6 +716,12 @@ async def update_template(r):
   try:
    with db:
     db.execute('INSERT OR REPLACE INTO homework_templates VALUES(?,?,?,?)',(topic,json.dumps(tasks,ensure_ascii=False),filename,localfile))
+    for task,files in replacements.items():
+     db.execute('DELETE FROM template_materials WHERE topic=? AND task=?',(topic,task))
+     db.executemany('INSERT INTO template_materials VALUES (?,?,?,?)',
+                    [(topic,task,name,content) for name,content in files])
+    for item in rows('SELECT DISTINCT task FROM template_materials WHERE topic=?',topic):
+     if item['task'] not in tasks:db.execute('DELETE FROM template_materials WHERE topic=? AND task=?',(topic,item['task']))
     if has_archive:
      db.execute('DELETE FROM mock_materials WHERE pdf=?',(localfile,))
      db.executemany('INSERT INTO mock_materials VALUES(?,?,?)',[(localfile,name,content) for name,content in materials])
@@ -773,7 +818,7 @@ def create_error_review(lesson,wrong):
   filename,localfile,iso_time(now),days,lesson['id']))
  lid=cur.lastrowid
  db.execute("""INSERT INTO homework_attachments(lesson,kind,filename,content)
- SELECT ?,kind,filename,content FROM homework_attachments WHERE lesson=? AND kind='assignment'""",(lid,lesson['id']))
+ SELECT ?,kind,filename,content FROM homework_attachments WHERE lesson=? AND (kind='assignment' OR kind LIKE 'assignment:%')""",(lid,lesson['id']))
  return lid
 
 def close_preexisting_homework():
@@ -932,9 +977,7 @@ async def upload_inner(r):
   await bot.send_document(s,FSInputFile(homework_pdf_path(homework['localfile']),filename=homework['filename']),caption='Домашняя работа: '+title[:185])
  with db:
   lid=db.execute('INSERT INTO lessons(student,title,file,filename,topic,deadline,localfile,course,lesson_topic,has_homework,task_snapshot,homework_filename,homework_localfile,issued_at,deadline_days) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(s,title,fileid,filename,topic,deadline,localfile,course,lesson_topic,int(has_homework),homework['tasks'],homework['filename'],homework['localfile'],iso_time(issued) if issued else None,days)).lastrowid
-  if is_mock:
-   db.execute("INSERT INTO homework_attachments(lesson,kind,filename,content) SELECT ?,'assignment',filename,content FROM mock_materials WHERE pdf=?",
-              (lid,homework['localfile']))
+  if has_homework:copy_template_materials(lid,homework)
   db.executemany('INSERT INTO homework_attachments(lesson,kind,filename,content) VALUES (?,?,?,?)',
                  [(lid,'assignment',filename,content) for filename,content in attachments])
   if sid:db.execute("UPDATE schedule SET status='completed',lesson=?,title=?,topic=?,note=?,lesson_topic=?,course=? WHERE id=?",(lid,title,topic,str(form.get('note','')),lesson_topic,lesson_course,sid))
@@ -962,8 +1005,7 @@ async def start_mock(r):
     (student,title,file,filename,topic,course,has_homework,task_snapshot,homework_filename,homework_localfile,issued_at,viewed_at,mock_ends_at)
     VALUES (?,?,'','',?,'ege',1,?,?,?,?,?,?)""",
     (st,topic.removeprefix(MOCK_PREFIX),topic,template['tasks'],template['filename'],template['localfile'],now,now,int(time.time())+MOCK_DURATION)).lastrowid
-   db.execute("""INSERT INTO homework_attachments(lesson,kind,filename,content)
-    SELECT ?,'assignment',filename,content FROM mock_materials WHERE pdf=?""",(lid,template['localfile']))
+   copy_template_materials(lid,template)
   return web.json_response({'ok':True,'id':lid})
  try:lid=int(data['lesson'])
  except (KeyError,ValueError,TypeError):raise web.HTTPBadRequest()
@@ -1356,7 +1398,7 @@ async def download_mock(r):
   raise web.HTTPForbidden(text='Сначала начните пробник')
  _,filename=homework_source(lesson)
  materials=[(mock_material_name(item['filename']),item['content']) for item in rows(
-  "SELECT filename,content FROM homework_attachments WHERE lesson=? AND kind='assignment' ORDER BY id",lid)]
+  "SELECT filename,content FROM homework_attachments WHERE lesson=? AND (kind='assignment' OR kind LIKE 'assignment:%') ORDER BY id",lid)]
  if not materials:raise web.HTTPNotFound(text='У этого пробника нет дополнительных файлов')
  content=await asyncio.to_thread(build_mock_download,materials)
  return web.Response(body=content,content_type='application/zip',headers={
