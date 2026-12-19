@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit, urlencode
 from datetime import datetime, timedelta, date, timezone
 from zoneinfo import ZoneInfo
 from homework_pdf import page_layout, render_page
+from homework_workbook import split_homework_workbook
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
@@ -85,7 +86,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.5.13', '2026-12-18'
+BUILD, UPDATED_AT = '0.5.14', '2026-12-19'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -689,6 +690,17 @@ async def update_template(r):
   task=field_name.removeprefix('material:')
   if task not in answers:raise web.HTTPBadRequest(text='Номер файла должен быть в списке заданий')
   replacements.setdefault(task,[]).append(read_homework_file(field))
+ workbook=form.get('workbook')
+ if getattr(workbook,'filename',None):
+  if topic not in ASSIGNABLE_TOPICS or topic==GAME_COMBINED or Path(workbook.filename).suffix.lower()!='.xlsx':
+   raise web.HTTPBadRequest(text='Выберите общую книгу XLSX для темы ЕГЭ')
+  content=workbook.file.read(25*1024**2+1)
+  if len(content)>25*1024**2:raise web.HTTPBadRequest(text='Книга XLSX должна занимать до 25 МБ')
+  try:
+   files=await asyncio.to_thread(split_homework_workbook,content,exam_number(topic,''),keys)
+  except ValueError as error:
+   raise web.HTTPBadRequest(text=str(error)) from error
+  replacements={task:[file] for task,file in files.items()}|replacements
  if sum(len(content) for files in replacements.values() for _,content in files)>25*1024**2:
   raise web.HTTPBadRequest(text='Файлы к номерам должны занимать до 25 МБ')
  pdf=pdf_field(form.get('pdf'))

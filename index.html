@@ -435,6 +435,9 @@ function templateView(template){
  ${mock?'<div class="template-save"><button class="primary">Сохранить шаблон</button><span data-template-error role="status"></span></div>':''}
  ${template.newMock?'<label>Название<input name="mock_title" maxlength="120" required></label>':''}
  ${mock?'<label>Файлы к заданиям (ZIP)<input type="file" name="archive" accept=".zip,application/zip"></label>':''}
+ ${!mock&&!template.python&&bankTopic!=='№ 19–21'?`<label>Общая книга с файлами к заданиям (XLSX)
+  <input type="file" name="workbook" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+  <small>Назови листы по номерам заданий, например 9_1, 9_2. Ученик получит каждый лист отдельным файлом.</small></label>`:''}
  <label>Новый PDF с условиями<input type="file" name="pdf" accept="application/pdf"></label>
  ${template.python?'<p>Ответы проверяет преподаватель.</p>':`<p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
  ${mock?'<p>Пробник можно сохранить как черновик. После заполнения всех 27 ответов пробник появится у учеников.</p>':''}
