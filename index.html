@@ -301,6 +301,17 @@ html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859)
 .template-answer .template-files{grid-column:2/-1;min-width:0;margin-bottom:8px}
 .mock-template-grid .template-files{margin-bottom:14px}
 .template-answer>button{grid-column:3;grid-row:1}
+.bank-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.bank-toolbar select{width:min(100%,360px);margin:0}
+.bank-workbench{display:grid;grid-template-columns:minmax(210px,280px) minmax(0,1fr);gap:16px;align-items:start}
+.bank-workbench>section{min-width:0}
+.bank-numbers,.bank-arrows{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.bank-numbers button,.bank-arrows button{padding:4px 8px;min-width:33px;margin:0}
+.bank-material{display:block;max-width:100%;overflow-wrap:anywhere;padding:6px 9px}
+.bank-check-form label{display:block;margin-top:8px}
+.bank-check-form input:not([type=hidden]),.bank-check-form textarea{padding:5px 8px}
+.bank-check-form>input,.bank-check-form>textarea{width:min(100%,15ch);margin-right:5px}
+@media(max-width:700px){.bank-workbench{grid-template-columns:minmax(0,1fr)}}
 </style><div class="garland" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><main><div id="status"></div><div id="app"></div><footer class="app-footer"><a href="/about">Обо мне</a><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav>
 <dialog id="homework-report" aria-labelledby="report-title">
  <form onsubmit="sendHomeworkReport(event)">
@@ -426,14 +437,16 @@ async function editBankTemplate(){
  }catch(error){err(error)}
 }
 function templateView(template){
- const mock=template.newMock||bankTopic.startsWith('Пробник · ');
+ const mock=template.newKind==='mock'||(!template.newKind&&bankTopic.startsWith('Пробник · '));
  const answers=Object.entries(template.answers);
- return `<section><h3>${template.newMock?'Новый пробник':'Редактирование шаблона'}</h3>
+ return `<section><h3>${template.newKind?'Новая презентация':'Редактирование шаблона'}</h3>
  <p>PDF, ответы и файлы применяются к новым работам. Начатые пробники и выданные домашки сохраняют свою версию.</p>
  ${template.filename?`<button onclick="downloadBankPdf()">Открыть ${esc(template.filename)}</button>`:'<p>Используются встроенные условия, если они есть в банке.</p>'}
  <form id="template-form" onsubmit="saveTemplate(event)">
  ${mock?'<div class="template-save"><button class="primary">Сохранить шаблон</button><span data-template-error role="status"></span></div>':''}
- ${template.newMock?'<label>Название<input name="mock_title" maxlength="120" required></label>':''}
+ ${template.newKind?`<label>Тип<select aria-label="Тип презентации" onchange="changeBankKind(this.value)"><option value="ege" ${template.newKind==='ege'?'selected':''}>ЕГЭ</option><option value="python" ${template.newKind==='python'?'selected':''}>Python</option><option value="mock" ${mock?'selected':''}>Пробник</option></select></label>
+  <label>Название<input name="mock_title" maxlength="120" required value="${esc(template.title||'')}"></label>
+  ${template.newKind==='ege'?'<label>Номер ЕГЭ<input name="exam_number" type="number" min="1" max="27" required></label>':''}`:''}
  ${mock?'<label>Файлы к заданиям (ZIP)<input type="file" name="archive" accept=".zip,application/zip"></label>':''}
  ${!mock&&!template.python&&bankTopic!=='№ 19–21'?`<label>Общая книга с файлами к заданиям (XLSX)
   <input type="file" name="workbook" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
@@ -457,8 +470,11 @@ function templateAnswerRow(id='',value='',fixed=false,materials=[]){
  </details>
  ${fixed?'':'<button type="button" onclick="this.parentElement.remove()" aria-label="Удалить номер">×</button>'}</div>`;
 }
-function newMockTemplate(){
- bankTemplate={newMock:true,answers:Object.fromEntries(Array.from({length:27},(_,i)=>[String(i+1),'']))};
+function newBankTemplate(){changeBankKind('ege')}
+function changeBankKind(kind){
+ const title=document.querySelector('#template-form [name=mock_title]')?.value||'';
+ const keys=kind==='mock'?27:kind==='ege'?1:0;
+ bankTemplate={newKind:kind,python:kind==='python',title,answers:Object.fromEntries(Array.from({length:keys},(_,i)=>[String(i+1),'']))};
  render();
 }
 function pasteMockAnswers(){
@@ -501,9 +517,9 @@ async function saveTemplate(event){
   Object.defineProperty(answers,id,{value:values[index],enumerable:true});
  }
  const topic=bankTopic;
- const creating=bankTemplate?.newMock;
+ const creating=bankTemplate?.newKind;
  data.set('topic',creating?data.get('mock_title'):topic);data.set('answers',JSON.stringify(answers));
- if(creating)data.set('new_mock','1');
+ if(creating)data.set('new_kind',creating);
  data.delete('key');data.delete('answer');
  const button=form.querySelector('button.primary'), message=form.querySelector('[data-template-error]');
  if(message)message.textContent='';
@@ -715,27 +731,54 @@ async function selectBankTopic(topic){
   bankData=data;bankTask=data.tasks[0]?.id||data.python_tasks?.[0]||'';render();
  }catch(error){err(error)}
 }
+function bankKeys(){return bankData?.python?bankData.python_tasks:bankData?.tasks.map(task=>task.id)||[]}
+function chooseBankTask(key){
+ if(!bankKeys().includes(key)||key===bankTask)return;
+ const focused=document.activeElement?.closest('[data-bank-key]');
+ bankTask=key;bankResult='';bankPage=null;render();
+ if(focused)document.querySelector('[data-bank-key][aria-current=true]')?.focus({preventScroll:true});
+}
+function stepBankTask(direction){
+ const keys=bankKeys();
+ const index=bankTask?keys.indexOf(bankTask)+direction:0;
+ if(keys[index])chooseBankTask(keys[index]);
+}
+document.addEventListener('keydown',event=>{
+ if(page!=='bank'||bankTemplate||!bankKeys().length||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
+    event.isComposing||event.defaultPrevented||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||
+    document.querySelector('dialog[open]')||event.target?.closest?.('input,textarea,select,[contenteditable],[role=textbox]'))return;
+ event.preventDefault();
+ stepBankTask(['ArrowUp','ArrowLeft'].includes(event.key)?-1:1);
+});
+function downloadBankMaterial(button){
+ const {index,filename}=button.dataset;
+ return downloadPdfFile('/api/bank-material?'+new URLSearchParams({topic:bankTopic,task:bankTask,index}),filename);
+}
 function bankView(){
- if(bankTemplate?.newMock)return `<article><button onclick="bankTemplate=null;render()">Отменить</button>${templateView(bankTemplate)}</article>`;
+ if(bankTemplate?.newKind)return `<article><button onclick="bankTemplate=null;render()">Отменить</button>${templateView(bankTemplate)}</article>`;
  const task=bankData?.tasks.find(item=>item.id===bankTask);
- const keys=bankData?.python?bankData.python_tasks:bankData?.tasks.map(item=>item.id);
+ const keys=bankKeys(),index=keys.indexOf(bankTask);
  const view={id:0,topic:bankTopic,has_homework:true,tasks:bankData?.tasks||[],title:bankTopic};
+ const files=bankData?.materials?.[bankTask]||[];
  return `<article><h2>Банк домашек</h2>
-  <button onclick="newMockTemplate()">Добавить пробник</button>
-  <select id="bank-topic" aria-label="Шаблон домашки" onchange="selectBankTopic(this.value)">
-  ${courseTopicOptions(bankTopic)}</select>
-  ${bankData?`<p><button onclick="editBankTemplate()" ${bankTemplate?'hidden':''}>Редактировать шаблон</button>
-   ${bankTemplate?'<button onclick="bankTemplate=null;render()">Вернуться к просмотру</button>':''}</p>
-   ${bankTemplate?templateView(bankTemplate):`
+  <div class="bank-toolbar"><select id="bank-topic" aria-label="Шаблон домашки" onchange="selectBankTopic(this.value)">
+  ${courseTopicOptions(bankTopic)}</select><button onclick="newBankTemplate()">Добавить презентацию</button>
+  ${bankData?`<button onclick="${bankTemplate?'bankTemplate=null;render()':'editBankTemplate()'}">${bankTemplate?'К просмотру':'Редактировать шаблон'}</button>
+  ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать PDF</button>`:''}`:''}</div>
+  ${!bankData?'<p>Загрузка…</p>':bankTemplate?templateView(bankTemplate):`
    ${bankData.mock_ready===false?'<p>Черновик · появится у учеников после заполнения всех 27 ответов.</p>':''}
-   ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать ${esc(bankData.filename)}</button>`:''}
-   ${keys.length?`<label for="bank-task">Прототип</label><select id="bank-task" onchange="bankTask=this.value;bankResult='';bankPage=null;render()">${bankTask?'':'<option value="">Без номера</option>'}${keys.map(id=>`<option value="${esc(id)}" ${id===bankTask?'selected':''}>${esc(id)}</option>`).join('')}</select>`:''}
-   ${bankData.filename?homeworkSlides(view,bankData.python?{id:bankTask,labeled:true}:task,bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
-   ${task?`<form onsubmit="testBankAnswer(event)"><label for="a0">Пробный ответ</label>
-     ${task.format==='text'?`<textarea id="a0" name="answer" rows="2"></textarea>`:structuredAnswer(task,view,0,'',false,true)}
+   <div class="bank-workbench"><section aria-label="Задания и проверка">
+    ${keys.length?`<div class="numbers bank-numbers" aria-label="Номера заданий">${keys.map(id=>`<button data-bank-key="${esc(id)}" aria-current="${id===bankTask}" onclick="chooseBankTask(this.dataset.bankKey)">${esc(id)}</button>`).join('')}</div>
+    <div class="bank-arrows"><button aria-label="Предыдущее задание" onclick="stepBankTask(-1)" ${index<=0?'disabled':''}>←</button>
+    <button aria-label="Следующее задание" onclick="stepBankTask(1)" ${index>=keys.length-1?'disabled':''}>→</button></div>`:''}
+    ${files.map((filename,index)=>`<button class="bank-material" data-index="${index}" data-filename="${esc(filename)}" onclick="downloadBankMaterial(this)">Скачать ${esc(filename)}</button>`).join('')}
+    ${task?`<form class="bank-check-form" onsubmit="testBankAnswer(event)"><label for="a0">Пробный ответ</label>
+     ${task.format==='text'?(task.multiline?`<textarea id="a0" name="answer" rows="2"></textarea>`:`<input id="a0" name="answer" autocomplete="off">`):structuredAnswer(task,view,0,'',false,true)}
      <button class="primary">Проверить</button><p class="bank-result" role="status">${esc(bankResult)}</p></form>`:''}
-   ${bankData.python?'<p>Python · ученик сдаёт код или файл на ручную проверку.</p>':''}`}`
-  :'<p>Загрузка…</p>'}</article>`;
+    ${bankData.python?'<p>Ответы по Python проверяет преподаватель.</p>':''}
+   </section><section aria-label="Условие задания">
+    ${bankData.filename?homeworkSlides(view,{...task,id:bankTask},bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
+   </section></div>`}</article>`;
 }
 async function testBankAnswer(event){
  event.preventDefault();
@@ -770,10 +813,10 @@ async function mountPdfSlides(){
    const linked=layout.tasks[section.dataset.task];
    const pages=linked||layout.pages;
    const inBank=Boolean(section.dataset.topic);
-   const labeled=section.dataset.labeled==='true'||(!inBank&&Boolean(linked));
+   const labeled=section.dataset.labeled==='true'||Boolean(linked);
    const previousPage=inBank?bankPage:section.dataset.mock==='true'?mockSlidePages.get(section.dataset.lesson):null;
    const initial=(inBank?layout.pages:pages).includes(previousPage)?previousPage:pages[0];
-   if(inBank)section.homeworkTasks=layout.tasks;
+   if(inBank&&!linked)section.homeworkTasks=layout.tasks;
    const chooser=labeled?'':`<label>Слайды домашки<select aria-label="Слайды домашки" onchange="showHomeworkPage(this.closest('section'),Number(this.value))">
    ${layout.pages.map(number=>`<option value="${number}" ${number===initial?'selected':''}>Страница ${number}${linked?.includes(number)?' · этот прототип':''}</option>`).join('')}</select></label>`;
    section.innerHTML=`${chooser}

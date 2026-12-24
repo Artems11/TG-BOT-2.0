@@ -86,7 +86,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.5.14', '2026-12-19'
+BUILD, UPDATED_AT = '0.5.15', '2026-12-24'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -121,15 +121,27 @@ if 'mock_ends_at' not in {row[1] for row in db.execute('PRAGMA table_info(lesson
  db.execute('ALTER TABLE lessons ADD COLUMN mock_ends_at INTEGER')
 db.commit()
 
+EGE_PREFIX='ЕГЭ · '
+PYTHON_PREFIX='Python · '
+
+def custom_topics(prefix):
+ return [item['topic'] for item in rows("SELECT topic FROM homework_templates WHERE topic LIKE ? ORDER BY topic",prefix+'%')]
+
 def mock_topics():
- return [item['topic'] for item in rows("SELECT topic FROM homework_templates WHERE topic LIKE ? ORDER BY topic",MOCK_PREFIX+'%')]
+ return custom_topics(MOCK_PREFIX)
+
+def ege_topics():
+ return (*ASSIGNABLE_TOPICS,*custom_topics(EGE_PREFIX))
+
+def is_python_topic(topic):
+ return isinstance(topic,str) and (topic in PYTHON_TOPICS or topic.startswith(PYTHON_PREFIX))
 
 def mock_ready(template):
  answers=json.loads(template['tasks'])
  return set(answers)==set(MOCK_NUMBERS) and all(item['answer'].strip() for item in answers.values())
 
 def homework_topics():
- return (*ASSIGNABLE_TOPICS,*PYTHON_TOPICS,*mock_topics())
+ return (*ege_topics(),*PYTHON_TOPICS,*custom_topics(PYTHON_PREFIX),*mock_topics())
 
 HOMEWORK_MATERIALS={task['material'] for tasks in BANK.values() for task in tasks.values() if task.get('material')}
 dp=Dispatcher(); bot=None
@@ -387,13 +399,13 @@ async def bank_preview(r):
  lesson={'topic':topic,'task_snapshot':template['tasks']}
  return web.json_response({'topic':topic,'filename':template['filename'],'tasks':public_tasks(lesson),
                            'mock_ready':mock_ready(template) if topic.startswith(MOCK_PREFIX) else None,
-                           'python':topic in PYTHON_TOPICS,'python_tasks':await python_prototypes(topic,homework_pdf_path(template['localfile'])) if topic in PYTHON_TOPICS else []})
+                           'python':is_python_topic(topic),'python_tasks':await python_prototypes(topic,homework_pdf_path(template['localfile'])) if is_python_topic(topic) else [],'materials':template_material_names(template)})
 
 async def bank_check(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  body=await r.json()
  topic=body.get('topic')
- if topic not in (*ASSIGNABLE_TOPICS,*mock_topics()):raise web.HTTPNotFound()
+ if topic not in (*ege_topics(),*mock_topics()):raise web.HTTPNotFound()
  task=str(body.get('task',''))
  entry=json.loads(template_record(topic)['tasks']).get(task)
  answer=body.get('answer')
@@ -410,7 +422,7 @@ def pdf_context(r):
   topic=r.query['topic']
   if topic not in homework_topics():raise web.HTTPNotFound()
   template=template_record(topic)
-  return topic,tuple(json.loads(template['tasks'])),homework_pdf_path(template['localfile']),topic in PYTHON_TOPICS
+  return topic,tuple(json.loads(template['tasks'])),homework_pdf_path(template['localfile']),is_python_topic(topic)
  try:lid=int(r.query['lesson'])
  except (KeyError,ValueError):raise web.HTTPBadRequest()
  lesson=rows('SELECT * FROM lessons WHERE id=? AND student=?',lid,student(r,uid))
@@ -505,7 +517,7 @@ def lesson_tasks(lesson):
  return json.loads(snapshot) if snapshot is not None else BANK.get(lesson['topic'],{})
 
 def exam_number(topic,key):
- label=key if topic==GAME_COMBINED or topic.startswith(MOCK_PREFIX) else topic.removeprefix('№ ')
+ label=key if topic==GAME_COMBINED or topic.startswith(MOCK_PREFIX) else topic.removeprefix(EGE_PREFIX).removeprefix('№ ')
  match=re.match(r'\d+',label)
  return int(match.group()) if match else 0
 
@@ -559,7 +571,7 @@ def template_material_names(template):
  topic=template['topic']
  names={key:[item['material']] for key,item in json.loads(template['tasks']).items() if item.get('material')}
  if topic.startswith(MOCK_PREFIX):
-  for item in rows('SELECT filename FROM mock_materials WHERE pdf=?',template['localfile']):
+  for item in rows('SELECT filename FROM mock_materials WHERE pdf=? ORDER BY rowid',template['localfile']):
    filename=mock_material_name(item['filename'])
    task=mock_material_task(filename)
    if task:names.setdefault(task,[]).append(filename)
@@ -571,11 +583,35 @@ def template_material_names(template):
 async def get_templates(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  return web.json_response({
-  topic:{'filename':template['filename'],'python':topic in PYTHON_TOPICS,
+  topic:{'filename':template['filename'],'python':is_python_topic(topic),
          'answers':{key:item['answer'] for key,item in json.loads(template['tasks']).items()},
          'materials':template_material_names(template)}
   for topic in homework_topics() for template in [template_record(topic)]
  })
+
+async def bank_material(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ topic,task=r.query.get('topic',''),r.query.get('task','')
+ if topic not in homework_topics():raise web.HTTPNotFound()
+ template=template_record(topic)
+ try:
+  index=int(r.query['index'])
+  if index<0:raise ValueError()
+  filename=template_material_names(template)[task][index]
+ except (KeyError,ValueError,IndexError):raise web.HTTPNotFound()
+ files=rows('SELECT content FROM template_materials WHERE topic=? AND task=? ORDER BY rowid',topic,task)
+ if files:content=files[index]['content']
+ elif topic.startswith(MOCK_PREFIX):
+  matching=[item['content'] for item in rows('SELECT filename,content FROM mock_materials WHERE pdf=? ORDER BY rowid',template['localfile'])
+            if mock_material_task(mock_material_name(item['filename']))==task]
+  content=matching[index]
+ else:
+  if filename not in HOMEWORK_MATERIALS:raise web.HTTPNotFound()
+  return web.FileResponse(HOMEWORK_DATA/filename,headers={
+   'Content-Disposition':content_disposition_header('attachment',filename=filename),'X-Content-Type-Options':'nosniff'})
+ return web.Response(body=content,content_type='application/octet-stream',headers={
+  'Content-Disposition':content_disposition_header('attachment',filename=filename),
+  'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 def copy_template_materials(lid,template):
  topic=template['topic']
@@ -585,7 +621,7 @@ def copy_template_materials(lid,template):
  replaced={item['task'] for item in replacements}
  files=[('assignment:'+item['task'],item['filename'],item['content']) for item in replacements]
  if topic.startswith(MOCK_PREFIX):
-  for item in rows('SELECT filename,content FROM mock_materials WHERE pdf=?',template['localfile']):
+  for item in rows('SELECT filename,content FROM mock_materials WHERE pdf=? ORDER BY rowid',template['localfile']):
    if mock_material_task(mock_material_name(item['filename'])) not in replaced:
     files.append(('assignment',item['filename'],item['content']))
  db.executemany('INSERT INTO homework_attachments(lesson,kind,filename,content) VALUES (?,?,?,?)',
@@ -652,14 +688,21 @@ async def update_template(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  form=await r.post()
  topic=form.get('topic','')
- creating=form.get('new_mock')=='1'
+ kind=form.get('new_kind') or ('mock' if form.get('new_mock')=='1' else '')
+ creating=bool(kind)
  if creating:
   title=' '.join(topic.split())
   if not 1<=len(title)<=120:raise web.HTTPBadRequest(text='Укажите название пробника')
-  topic=MOCK_PREFIX+title
+  if kind=='mock':topic=MOCK_PREFIX+title
+  elif kind=='python':topic=PYTHON_PREFIX+title
+  elif kind=='ege':
+   number=form.get('exam_number','')
+   if number not in MOCK_NUMBERS:raise web.HTTPBadRequest(text='Выберите номер ЕГЭ от 1 до 27')
+   topic=f'{EGE_PREFIX}№ {number} · {title}'
+  else:raise web.HTTPBadRequest(text='Выберите тип презентации')
  elif topic not in homework_topics():raise web.HTTPBadRequest(text='Выберите тему')
  is_mock=topic.startswith(MOCK_PREFIX)
- is_python=topic in PYTHON_TOPICS
+ is_python=is_python_topic(topic)
  try:
   answers={} if is_python else json.loads(form['answers'])
   if not isinstance(answers,dict) or (not answers and not is_python) or len(answers)>120:raise ValueError()
@@ -692,7 +735,7 @@ async def update_template(r):
   replacements.setdefault(task,[]).append(read_homework_file(field))
  workbook=form.get('workbook')
  if getattr(workbook,'filename',None):
-  if topic not in ASSIGNABLE_TOPICS or topic==GAME_COMBINED or Path(workbook.filename).suffix.lower()!='.xlsx':
+  if (topic not in ege_topics() and not (creating and kind=='ege')) or topic==GAME_COMBINED or Path(workbook.filename).suffix.lower()!='.xlsx':
    raise web.HTTPBadRequest(text='Выберите общую книгу XLSX для темы ЕГЭ')
   content=workbook.file.read(25*1024**2+1)
   if len(content)>25*1024**2:raise web.HTTPBadRequest(text='Книга XLSX должна занимать до 25 МБ')
@@ -711,7 +754,7 @@ async def update_template(r):
  if creating and not pdf:raise web.HTTPBadRequest(text='Прикрепите PDF с условиями в отдельном поле')
  if is_python and not pdf:raise web.HTTPBadRequest(text='Выберите новый PDF')
  async with upload_lock:
-  if creating and topic in mock_topics():raise web.HTTPConflict(text='Пробник с таким названием уже есть')
+  if creating and topic in homework_topics():raise web.HTTPConflict(text='Презентация с таким названием уже есть')
   previous=template_record(topic)
   filename,localfile=previous['filename'],previous['localfile']
   if pdf:
@@ -719,7 +762,7 @@ async def update_template(r):
    localfile=secrets.token_hex(24)+'.pdf'
    (DATA/localfile).write_bytes(content)
    try:
-    async with PDF_WORKERS:await asyncio.to_thread(page_layout,str(DATA/localfile),topic,tuple(keys),is_python)
+    async with PDF_WORKERS:await asyncio.to_thread(page_layout,str(DATA/localfile),pdf_layout_topic(topic,is_python),tuple(keys),is_python)
    except (ValueError,RuntimeError) as error:
     (DATA/localfile).unlink(missing_ok=True)
     raise web.HTTPBadRequest(text='Выберите читаемый PDF до 180 страниц без пароля') from error
@@ -937,7 +980,7 @@ async def state(r):
  public_mocks=[topic for topic in mock_topics() if mock_ready(template_record(topic))]
  reports=rows('''SELECT hr.task,hr.description,hr.created_at,l.title,l.student
   FROM homework_reports hr JOIN lessons l ON l.id=hr.lesson ORDER BY hr.id DESC''') if u in ADMINS and r.query.get('preview')!='1' else []
- return web.json_response({'homework_reports':reports,'public_mocks':public_mocks,'menu_preferences':saved_menu_preferences(u),'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ASSIGNABLE_TOPICS,'mock_topics':mock_topics() if u in ADMINS else [],'server_time':int(time.time()),'version':BUILD,'updated_at':UPDATED_AT,'python_topics':list(PYTHON_TOPICS),'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
+ return web.json_response({'homework_reports':reports,'public_mocks':public_mocks,'menu_preferences':saved_menu_preferences(u),'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ege_topics(),'mock_topics':mock_topics() if u in ADMINS else [],'server_time':int(time.time()),'version':BUILD,'updated_at':UPDATED_AT,'python_topics':[*PYTHON_TOPICS,*custom_topics(PYTHON_PREFIX)],'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -956,7 +999,7 @@ async def upload_inner(r):
  previous_course=slot[0]['course'] if slot else 'ege'
  lesson_course=topic_course(lesson_topic,topic_course(topic,previous_course))
  course=topic_course(topic,lesson_course)
- if any(value and value not in BANK and value not in PYTHON_TOPICS and value not in mock_topics() for value in (topic,lesson_topic)):
+ if any(value and value not in BANK and value not in homework_topics() for value in (topic,lesson_topic)):
   raise web.HTTPBadRequest(text='Выберите тему из списка')
  homework=template_record(topic)
  if topic.startswith(MOCK_PREFIX) and not mock_ready(homework):
@@ -1118,7 +1161,7 @@ async def schedule_inner(r):
   start=datetime.fromisoformat(d['start']);duration=int(d['duration']);st=int(d['student']);title=str(d['title']).strip();topic=d.get('topic','');rate=int(d.get('rate',0));end=date.fromisoformat(d.get('end') or start.date().isoformat());scope=d.get('scope','one');lesson_topic=str(d.get('lesson_topic',old[0]['lesson_topic'] if old else ''))
   fallback=old[0]['course'] if old else d.get('course','ege')
   course=topic_course(lesson_topic,topic_course(topic,fallback))
-  if start.tzinfo or not 1<=duration<=480 or not 0<=rate<=1000000 or not title or any(value and value not in BANK and value not in PYTHON_TOPICS and value not in mock_topics() for value in (topic,lesson_topic)) or course not in ('ege','python') or not rows('SELECT id FROM users WHERE id=?',st) or not 0<=(end-start.date()).days<=370:raise ValueError()
+  if start.tzinfo or not 1<=duration<=480 or not 0<=rate<=1000000 or not title or any(value and value not in BANK and value not in homework_topics() for value in (topic,lesson_topic)) or course not in ('ege','python') or not rows('SELECT id FROM users WHERE id=?',st) or not 0<=(end-start.date()).days<=370:raise ValueError()
  except Exception:raise web.HTTPBadRequest(text='Проверь поля расписания')
  if old and old[0]['status'] not in ('planned','rescheduled'):raise web.HTTPBadRequest(text='Занятие закрыто')
  series=old[0]['series'] if old else secrets.token_hex(12);targets=old
@@ -1159,8 +1202,8 @@ async def settings(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  d=await r.json();end=date.fromisoformat(d['end']);write("INSERT OR REPLACE INTO settings VALUES('year_end',?)",end.isoformat());return web.json_response({'ok':True})
 def topic_course(topic,fallback='ege'):
- if topic in PYTHON_TOPICS:return 'python'
- if topic in BANK or topic.startswith(MOCK_PREFIX):return 'ege'
+ if is_python_topic(topic):return 'python'
+ if topic in BANK or topic.startswith((MOCK_PREFIX,EGE_PREFIX)):return 'ege'
  return fallback
 
 def pupil_details(data):
@@ -1199,7 +1242,7 @@ async def invite(r):
  token=secrets.token_urlsafe(24);write('DELETE FROM invites WHERE student=?',st);write('INSERT INTO invites VALUES(?,?)',token,st);me=await bot.get_me();return web.json_response({'url':'https://t.me/'+me.username+'?start=join_'+token})
 def pdf_layout_topic(topic,is_python):
  number=PYTHON_TOPICS.get(topic) if is_python else None
- return number.replace('-','.') if number else topic
+ return number.replace('-','.') if number else topic.removeprefix(EGE_PREFIX)
 
 async def python_prototypes(topic,path):
  if not path or not path.is_file():return []
@@ -1497,7 +1540,7 @@ async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Con
 def create_app():
  close_preexisting_homework()
  app=web.Application(client_max_size=46*1024**2)
- app.add_routes([web.get('/',index),web.get('/about',about),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.get('/api/menu-settings',menu_settings),web.post('/api/menu-settings',menu_settings),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/api/mock-download',download_mock),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/homework-report',report_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
+ app.add_routes([web.get('/',index),web.get('/about',about),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.get('/api/menu-settings',menu_settings),web.post('/api/menu-settings',menu_settings),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/api/mock-download',download_mock),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.get('/api/bank-material',bank_material),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/homework-report',report_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 
 async def wait_for_bot_api(bot):
