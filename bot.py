@@ -86,7 +86,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.5.15', '2026-12-24'
+BUILD, UPDATED_AT = '0.5.16', '2026-12-25'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -676,9 +676,9 @@ def mock_archive(field):
     if ext=='.pdf':
      if pdf or not content.startswith(b'%PDF-'):raise ValueError()
      pdf=(name,bytes(content))
-    elif ext in {'.xlsx','.xls','.ods','.csv','.txt','.docx','.odt','.png','.jpg','.jpeg','.py'}:
+    elif ext in {'.xlsx','.xls','.ods','.csv','.txt','.doc','.docx','.odt','.png','.jpg','.jpeg','.py'}:
      materials.append((name,bytes(content)))
-    else:raise ValueError()
+    else:raise web.HTTPBadRequest(text=f'ZIP содержит файл неподдерживаемого типа: {name}')
   if not (pdf or materials):raise ValueError()
   return pdf,materials
  except (BadZipFile,RuntimeError,ValueError,NotImplementedError,EOFError,OSError) as error:
