@@ -312,6 +312,12 @@ html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859)
 .bank-check-form input:not([type=hidden]),.bank-check-form textarea{padding:5px 8px}
 .bank-check-form>input,.bank-check-form>textarea{width:min(100%,15ch);margin-right:5px}
 @media(max-width:700px){.bank-workbench{grid-template-columns:minmax(0,1fr)}}
+.template-uploads{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.template-upload{position:relative;display:grid;align-content:start;gap:3px;flex:1 1 190px;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.template-upload:hover,.template-upload:focus-within{border-color:var(--link)}
+.template-upload input{position:absolute;width:100%;height:100%;inset:0;opacity:0;margin:0;cursor:pointer}
+.template-upload output:empty{display:none}.template-upload output{overflow-wrap:anywhere}
+.image-controls .zoom-percent input{width:62px;padding:4px 5px}
 </style><div class="garland" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><main><div id="status"></div><div id="app"></div><footer class="app-footer"><a href="/about">Обо мне</a><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav>
 <dialog id="homework-report" aria-labelledby="report-title">
  <form onsubmit="sendHomeworkReport(event)">
@@ -447,11 +453,13 @@ function templateView(template){
  ${template.newKind?`<label>Тип<select aria-label="Тип презентации" onchange="changeBankKind(this.value)"><option value="ege" ${template.newKind==='ege'?'selected':''}>ЕГЭ</option><option value="python" ${template.newKind==='python'?'selected':''}>Python</option><option value="mock" ${mock?'selected':''}>Пробник</option></select></label>
   <label>Название<input name="mock_title" maxlength="120" required value="${esc(template.title||'')}"></label>
   ${template.newKind==='ege'?'<label>Номер ЕГЭ<input name="exam_number" type="number" min="1" max="27" required></label>':''}`:''}
- ${mock?'<label>Файлы к заданиям (ZIP)<input type="file" name="archive" accept=".zip,application/zip"></label>':''}
- ${!mock&&!template.python&&bankTopic!=='№ 19–21'?`<label>Общая книга с файлами к заданиям (XLSX)
-  <input type="file" name="workbook" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
-  <small>Назови листы по номерам заданий, например 9_1, 9_2. Ученик получит каждый лист отдельным файлом.</small></label>`:''}
- <label>Новый PDF с условиями<input type="file" name="pdf" accept="application/pdf"></label>
+ <div class="template-uploads">
+  ${templateUpload('pdf','PDF с условиями','Презентация, которую видит ученик','application/pdf,.pdf')}
+  ${template.python?'':templateUpload('archive','ZIP с отдельными файлами',
+   mock?'Дополнительные файлы пробника':'Названия начинаются с номера, например 10_1.docx, 10_2.docx','.zip,application/zip')}
+  ${!mock&&!template.python&&bankTopic!=='№ 19–21'?templateUpload('workbook','Книга Excel',
+   'Один XLSX, листы названы 9_1, 9_2 и т. д.','.xlsx'):''}
+ </div>
  ${template.python?'<p>Ответы проверяет преподаватель.</p>':`<p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
  ${mock?'<p>Пробник можно сохранить как черновик. После заполнения всех 27 ответов пробник появится у учеников.</p>':''}
  ${mock?`<label>Вставить строку из листа «Пробники»<textarea id="mock-answer-paste" rows="3"></textarea></label>
@@ -459,6 +467,12 @@ function templateView(template){
  <div id="template-answers" class="${mock?'mock-template-grid':''}">${answers.map(([id,value])=>templateAnswerRow(id,value,mock,template.materials?.[id])).join('')}</div>
  ${mock?'':'<button type="button" onclick="addTemplateRow()">+ Номер</button>'}`}
  ${mock?'':'<button class="primary">Сохранить шаблон</button>'}</form></section>`;
+}
+function templateUpload(name,title,description,accept){
+ return `<label class="template-upload">
+  <input type="file" name="${name}" accept="${accept}" aria-label="${title}" onchange="this.parentElement.querySelector('output').textContent=this.files[0]?.name||''">
+  <strong>＋ ${title}</strong><small>${description}</small><output></output>
+ </label>`;
 }
 function templateAnswerRow(id='',value='',fixed=false,materials=[]){
  return `<div class="template-answer ${fixed&&id==='25'?'mock-answer-wide':''}">
@@ -1805,7 +1819,7 @@ function studentSchedule(){
  </header><div class="${monthView?'student-month':'student-week'}">${grid}</div></article>
  ${activeHomework()}`;
 }
-let taskImageZoom=Number(localStorage.getItem('task-image-zoom'))||100;
+let taskImageZoom=Math.max(50,Math.min(250,Number(localStorage.getItem('task-image-zoom'))||100));
 function taskCondition(lesson,task){
  const variant=/^(19|20|21)_(\d+)$/.exec(task.id)?.[2];
  const heading=variant?`<h3>Вариант ${variant} · общее условие для № 19–21</h3>`:'';
@@ -1824,15 +1838,17 @@ function taskImage(task,questions){
  </div>`;
 }
 function zoomControls(){
- return `<div class="image-controls"><label>Масштаб фото <input type="range" min="50" max="250" step="10" value="${taskImageZoom}" oninput="zoomTaskImage(this.value)" aria-label="Масштаб фото"></label>
- <output>${taskImageZoom}%</output><button type="button" onclick="zoomTaskImage(100)">Сбросить</button></div>`;
+ return `<div class="image-controls"><label>Масштаб фото <input type="range" min="50" max="250" step="1" value="${taskImageZoom}" oninput="zoomTaskImage(this.value)" aria-label="Масштаб фото"></label>
+ <label class="zoom-percent"><input type="number" min="50" max="250" step="1" value="${taskImageZoom}"
+  aria-label="Масштаб в процентах" onchange="zoomTaskImage(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">%</label>
+ <button type="button" onclick="zoomTaskImage(100)">Сбросить</button></div>`;
 }
 function zoomTaskImage(value){
- taskImageZoom=Number(value);
+ const percent=Number(value);
+ if(String(value).trim()&&Number.isFinite(percent))taskImageZoom=Math.max(50,Math.min(250,Math.round(percent)));
  localStorage.setItem('task-image-zoom',String(taskImageZoom));
  for(const controls of document.querySelectorAll('.image-controls')){
-  controls.querySelector('output').textContent=taskImageZoom+'%';
-  controls.querySelector('input').value=taskImageZoom;
+  controls.querySelectorAll('input').forEach(input=>{input.value=taskImageZoom});
  }
  fitWorkImages();
 }

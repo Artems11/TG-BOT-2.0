@@ -86,7 +86,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.5.16', '2026-12-25'
+BUILD, UPDATED_AT = '0.5.17', '2026-12-26'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -650,7 +650,7 @@ def zip_entries(data):
    with archive.open(item) as source:
     yield item.filename,item.file_size,iter(lambda:source.read(64*1024),b'')
 
-def mock_archive(field):
+def mock_archive(field, allow_presentation=True):
  if not getattr(field,'filename',None):return None,[]
  limit=25*1024**2
  data=field.file.read(limit+1)
@@ -665,7 +665,7 @@ def mock_archive(field):
     name=mock_material_name(Path(path.replace(chr(92),'/')).name)
     if index>=28 or not name or not name.isprintable() or len(name)>180:raise ValueError()
     ext=Path(name).suffix.lower()
-    maximum=19*1024**2 if ext=='.pdf' else MAX_HOMEWORK_FILE
+    maximum=19*1024**2 if ext=='.pdf' and allow_presentation else MAX_HOMEWORK_FILE
     if size is None or not 0<=size<=maximum or total+size>limit:raise ValueError()
     content=bytearray()
     for block in blocks:
@@ -673,16 +673,29 @@ def mock_archive(field):
      content.extend(block)
     if len(content)!=size:raise ValueError()
     total+=size
-    if ext=='.pdf':
+    if ext=='.pdf' and allow_presentation:
      if pdf or not content.startswith(b'%PDF-'):raise ValueError()
      pdf=(name,bytes(content))
-    elif ext in {'.xlsx','.xls','.ods','.csv','.txt','.doc','.docx','.odt','.png','.jpg','.jpeg','.py'}:
+    elif ext in {'.xlsx','.xls','.ods','.csv','.txt','.doc','.docx','.odt','.png','.jpg','.jpeg','.py','.pdf'}:
      materials.append((name,bytes(content)))
     else:raise web.HTTPBadRequest(text=f'ZIP содержит файл неподдерживаемого типа: {name}')
   if not (pdf or materials):raise ValueError()
   return pdf,materials
  except (BadZipFile,RuntimeError,ValueError,NotImplementedError,EOFError,OSError) as error:
   raise web.HTTPBadRequest(text='Загрузите читаемый ZIP с файлами к заданиям, до 25 МБ после распаковки') from error
+
+def archive_tasks(topic, keys, materials):
+ result={}
+ labels={key if topic==GAME_COMBINED else f'{exam_number(topic,key)}_{key}':key for key in keys}
+ for name,content in materials:
+  stem=Path(name).stem
+  match=re.match(r'(?:задание\s+)?([1-9]\d*_[1-9]\d*)(?=$|[ ._()–—-])',stem,re.I)
+  key=labels.get(match[1]) if match else None
+  if key is None:
+   examples=', '.join(list(labels)[:2])
+   raise web.HTTPBadRequest(text=f'Не удалось сопоставить файл «{name}» с заданием. Начните имя с номера, например {examples}.')
+  result.setdefault(key,[]).append((name,content))
+ return result
 
 async def update_template(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
@@ -733,6 +746,7 @@ async def update_template(r):
   task=field_name.removeprefix('material:')
   if task not in answers:raise web.HTTPBadRequest(text='Номер файла должен быть в списке заданий')
   replacements.setdefault(task,[]).append(read_homework_file(field))
+ workbook_files={}
  workbook=form.get('workbook')
  if getattr(workbook,'filename',None):
   if (topic not in ege_topics() and not (creating and kind=='ege')) or topic==GAME_COMBINED or Path(workbook.filename).suffix.lower()!='.xlsx':
@@ -743,13 +757,16 @@ async def update_template(r):
    files=await asyncio.to_thread(split_homework_workbook,content,exam_number(topic,''),keys)
   except ValueError as error:
    raise web.HTTPBadRequest(text=str(error)) from error
-  replacements={task:[file] for task,file in files.items()}|replacements
- if sum(len(content) for files in replacements.values() for _,content in files)>25*1024**2:
-  raise web.HTTPBadRequest(text='Файлы к номерам должны занимать до 25 МБ')
+  workbook_files={task:[file] for task,file in files.items()}
  pdf=pdf_field(form.get('pdf'))
  archive_field=form.get('archive')
- has_archive=is_mock and bool(getattr(archive_field,'filename',None))
- archive_pdf,materials=await asyncio.to_thread(mock_archive,archive_field) if has_archive else (None,[])
+ has_archive=bool(getattr(archive_field,'filename',None))
+ if has_archive and is_python:raise web.HTTPBadRequest(text='Архив с файлами поддерживается для ЕГЭ и пробников')
+ archive_pdf,materials=await asyncio.to_thread(mock_archive,archive_field,is_mock) if has_archive else (None,[])
+ zip_files=archive_tasks(topic,keys,materials) if has_archive and not is_mock else {}
+ replacements=workbook_files|zip_files|replacements
+ if sum(len(content) for files in replacements.values() for _,content in files)>25*1024**2:
+  raise web.HTTPBadRequest(text='Файлы к номерам должны занимать до 25 МБ')
  pdf=pdf or archive_pdf
  if creating and not pdf:raise web.HTTPBadRequest(text='Прикрепите PDF с условиями в отдельном поле')
  if is_python and not pdf:raise web.HTTPBadRequest(text='Выберите новый PDF')
@@ -777,7 +794,7 @@ async def update_template(r):
                     [(topic,task,name,content) for name,content in files])
     for item in rows('SELECT DISTINCT task FROM template_materials WHERE topic=?',topic):
      if item['task'] not in tasks:db.execute('DELETE FROM template_materials WHERE topic=? AND task=?',(topic,item['task']))
-    if has_archive:
+    if is_mock and has_archive:
      db.execute('DELETE FROM mock_materials WHERE pdf=?',(localfile,))
      db.executemany('INSERT INTO mock_materials VALUES(?,?,?)',[(localfile,name,content) for name,content in materials])
     elif is_mock and pdf:
