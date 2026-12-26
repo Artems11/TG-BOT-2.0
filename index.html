@@ -301,9 +301,14 @@ html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859)
 .template-answer .template-files{grid-column:2/-1;min-width:0;margin-bottom:8px}
 .mock-template-grid .template-files{margin-bottom:14px}
 .template-answer>button{grid-column:3;grid-row:1}
-.bank-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.bank-toolbar{display:grid;gap:8px;margin-bottom:14px}
 .bank-toolbar select{width:min(100%,360px);margin:0}
-.bank-workbench{display:grid;grid-template-columns:minmax(210px,280px) minmax(0,1fr);gap:16px;align-items:start}
+.bank-actions{display:flex;flex-wrap:wrap;gap:6px}
+.bank-actions button{margin:0;padding:7px 10px}
+.bank-workbench h2{margin-top:0}
+.bank-condition .task-illustration,.bank-condition .pdf-slides{max-width:none;margin:0}
+.bank-condition .task-image-viewport>a{margin-inline-start:auto}
+.bank-workbench{display:grid;grid-template-columns:minmax(245px,31%) minmax(0,1fr);gap:20px;align-items:start}
 .bank-workbench>section{min-width:0}
 .bank-numbers,.bank-arrows{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
 .bank-numbers button,.bank-arrows button{padding:4px 8px;min-width:33px;margin:0}
@@ -774,14 +779,18 @@ function bankView(){
  const keys=bankKeys(),index=keys.indexOf(bankTask);
  const view={id:0,topic:bankTopic,has_homework:true,tasks:bankData?.tasks||[],title:bankTopic};
  const files=bankData?.materials?.[bankTask]||[];
- return `<article><h2>Банк домашек</h2>
+ const toolbar=`<h2>Банк домашек</h2>
   <div class="bank-toolbar"><select id="bank-topic" aria-label="Шаблон домашки" onchange="selectBankTopic(this.value)">
-  ${courseTopicOptions(bankTopic)}</select><button onclick="newBankTemplate()">Добавить презентацию</button>
-  ${bankData?`<button onclick="${bankTemplate?'bankTemplate=null;render()':'editBankTemplate()'}">${bankTemplate?'К просмотру':'Редактировать шаблон'}</button>
-  ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать PDF</button>`:''}`:''}</div>
-  ${!bankData?'<p>Загрузка…</p>':bankTemplate?templateView(bankTemplate):`
-   ${bankData.mock_ready===false?'<p>Черновик · появится у учеников после заполнения всех 27 ответов.</p>':''}
-   <div class="bank-workbench"><section aria-label="Задания и проверка">
+   ${courseTopicOptions(bankTopic)}</select>
+   <div class="bank-actions"><button onclick="newBankTemplate()">Добавить презентацию</button>
+   ${bankData?`<button onclick="${bankTemplate?'bankTemplate=null;render()':'editBankTemplate()'}">${bankTemplate?'К просмотру':'Редактировать шаблон'}</button>
+   ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать PDF</button>`:''}`:''}</div>
+  </div>`;
+ if(!bankData||bankTemplate)return `<article>${toolbar}${bankTemplate?templateView(bankTemplate):'<p>Загрузка…</p>'}</article>`;
+ return `<article class="bank-workbench">
+   <section aria-label="Задания и проверка">
+    ${toolbar}
+    ${bankData.mock_ready===false?'<p>Черновик · появится у учеников после заполнения всех 27 ответов.</p>':''}
     ${keys.length?`<div class="numbers bank-numbers" aria-label="Номера заданий">${keys.map(id=>`<button data-bank-key="${esc(id)}" aria-current="${id===bankTask}" onclick="chooseBankTask(this.dataset.bankKey)">${esc(id)}</button>`).join('')}</div>
     <div class="bank-arrows"><button aria-label="Предыдущее задание" onclick="stepBankTask(-1)" ${index<=0?'disabled':''}>←</button>
     <button aria-label="Следующее задание" onclick="stepBankTask(1)" ${index>=keys.length-1?'disabled':''}>→</button></div>`:''}
@@ -790,9 +799,9 @@ function bankView(){
      ${task.format==='text'?(task.multiline?`<textarea id="a0" name="answer" rows="2"></textarea>`:`<input id="a0" name="answer" autocomplete="off">`):structuredAnswer(task,view,0,'',false,true)}
      <button class="primary">Проверить</button><p class="bank-result" role="status">${esc(bankResult)}</p></form>`:''}
     ${bankData.python?'<p>Ответы по Python проверяет преподаватель.</p>':''}
-   </section><section aria-label="Условие задания">
+   </section><section class="bank-condition" aria-label="Условие задания">
     ${bankData.filename?homeworkSlides(view,{...task,id:bankTask},bankTopic):task?.image?taskImage(task,task.questions_image):'<p>Условие пока не прикреплено.</p>'}
-   </section></div>`}</article>`;
+   </section></article>`;
 }
 async function testBankAnswer(event){
  event.preventDefault();
@@ -1177,7 +1186,7 @@ function playAnswerFeedback(correct){
 }
 let imageDrag=null;
 function viewerHeight(viewport){
- return Math.max(120,Math.floor(window.innerHeight*Number(viewport.dataset.height||.68)));
+ return Math.max(120,Math.floor(window.innerHeight*Number(viewport.dataset.height||(viewport.closest('.bank-condition') ? .82 : .68))));
 }
 function fitWorkImage(img){
  const viewport=img.closest('.task-image-viewport');
