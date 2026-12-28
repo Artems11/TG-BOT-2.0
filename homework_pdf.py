@@ -4,6 +4,24 @@ from functools import lru_cache
 import pymupdf
 
 
+GAME_LABEL = re.compile(r'#\s*(?:19\s*[-–—]\s*21|19|20|21)\s*[_.\-–—]\s*(\d{1,2})\b')
+
+
+def game_pages(texts, indices, keys):
+    """Every question in a game variant uses the same condition and question slides."""
+    variants = dict.fromkeys(int(key.split('_')[1]) for key in keys)
+    labelled = {}
+    for page in indices:
+        for variant in {int(match) for match in GAME_LABEL.findall(texts[page - 1])}:
+            labelled.setdefault(variant, []).append(page)
+    if not labelled and variants and len(indices) in (len(variants), 2 * len(variants), 3 * len(variants)):
+        per_variant = len(indices) // len(variants)
+        labelled = {variant: indices[i:i + per_variant]
+                    for i, variant in zip(range(0, len(indices), per_variant), sorted(variants))}
+    return {key: labelled[variant] for key in keys
+            if (variant := int(key.split('_')[1])) in labelled}
+
+
 @lru_cache(maxsize=32)
 def page_layout(path, topic, keys, python=False):
     """Locate labelled homework slides while keeping unlabelled PDFs browsable."""
@@ -36,6 +54,8 @@ def page_layout(path, topic, keys, python=False):
     indices = list(range(marker + 1, len(texts) + 1))
     if not indices:
         indices = list(range(1, len(texts) + 1))
+    if topic == '№ 19–21':
+        return {'pages': indices, 'tasks': game_pages(texts, indices, keys)}
     pages_by_task = {}
     if python:
         chapter = re.search(r'\d+(?:\.\d+)?', topic)
@@ -50,13 +70,9 @@ def page_layout(path, topic, keys, python=False):
         number = re.match(r'№ (\d+)', topic)
         for page in indices:
             for exam, index in re.findall(r'#\s*(\d+)_(\d+)', texts[page - 1]):
-                task = f'{exam}_{index}' if topic == '№ 19–21' else index if number and exam == number[1] else None
+                task = index if number and exam == number[1] else None
                 if task in keys:
                     pages_by_task.setdefault(task, []).append(page)
-                    if topic == '№ 19–21' and exam == '19':
-                        for linked in (f'20_{index}', f'21_{index}'):
-                            if linked in keys:
-                                pages_by_task.setdefault(linked, []).append(page)
         if not pages_by_task and len(indices) == len(keys):
             pages_by_task = {key: [page] for key, page in zip(keys, indices)}
     return {'pages': indices, 'tasks': {key: sorted(set(pages)) for key, pages in pages_by_task.items()}}

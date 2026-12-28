@@ -86,7 +86,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.5.19', '2026-12-28'
+BUILD, UPDATED_AT = '0.5.20', '2026-12-28'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -455,7 +455,8 @@ async def homework_page(r):
  async with PDF_WORKERS:
   try:image=await asyncio.to_thread(render_page,str(path),page)
   except (ValueError,RuntimeError) as error:raise web.HTTPNotFound() from error
- return web.Response(body=image,content_type='image/png',headers={'Cache-Control':'private, max-age=60'})
+ cache='private, no-store' if 'topic' in r.query else 'private, max-age=60'
+ return web.Response(body=image,content_type='image/png',headers={'Cache-Control':cache})
 
 async def send_python(r):
  uid=auth(r)

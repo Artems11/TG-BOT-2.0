@@ -297,9 +297,12 @@ html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859)
 .template-answer .template-files{grid-column:2/-1;min-width:0;margin-bottom:8px}
 .template-answer>button{grid-column:3;grid-row:1}
 .bank-toolbar{display:grid;gap:8px;margin-bottom:14px}
-.bank-toolbar select{width:min(100%,360px);margin:0}
+.bank-topic-picker{display:flex;gap:8px;align-items:stretch;width:min(100%,420px)}
+.bank-topic-picker select{flex:1;min-width:0;width:auto;margin:0}
+.bank-topic-picker button{margin:0;padding:0 12px;font-size:1.35rem}
 .bank-actions{display:flex;flex-wrap:wrap;gap:6px}
 .bank-actions button{margin:0;padding:7px 10px}
+.bank-actions button[aria-pressed=true]{background:var(--accent);color:var(--accent-text)}
 .bank-workbench h2{margin-top:0}
 .bank-condition .task-illustration,.bank-condition .pdf-slides{max-width:none;margin:0}
 .task-image-viewport>a{margin-inline:auto;position:relative}
@@ -325,6 +328,10 @@ html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859)
 .template-grid .template-answer label,.answer-sheet .work-question{min-width:0}
 .template-grid :is(textarea,input),.answer-sheet :is(textarea,input){padding:4px 6px;margin:2px 0 5px}
 .template-grid .mock-answer-wide{grid-column:span 2}
+.game-template-variants{display:grid;gap:10px}
+.game-template-variant{margin:0;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px}
+.game-template-variant .template-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.game-template-variant .remove-variant{margin:6px 0 0;padding:3px 8px}
 .answer-sheet .work-question{margin:0;padding:5px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
 .answer-sheet .work-question:has(table){grid-column:span 2}
 @media(max-width:720px){.template-grid,.answer-sheet{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -458,10 +465,10 @@ async function editBankTemplate(){
 }
 function templateView(template){
  const mock=template.newKind==='mock'||(!template.newKind&&bankTopic.startsWith('Пробник · '));
+ const game=!template.newKind&&bankTopic==='№ 19–21';
  const answers=Object.entries(template.answers);
  return `<section><h3>${template.newKind?'Новая презентация':'Редактирование шаблона'}</h3>
  <p>PDF, ответы и файлы применяются к новым работам. Начатые пробники и выданные домашки сохраняют свою версию.</p>
- ${template.filename?`<button onclick="downloadBankPdf()">Открыть ${esc(template.filename)}</button>`:'<p>Используются встроенные условия, если они есть в банке.</p>'}
  <form id="template-form" onsubmit="saveTemplate(event)">
  ${template.newKind?`<label>Тип<select aria-label="Тип презентации" onchange="changeBankKind(this.value)"><option value="ege" ${template.newKind==='ege'?'selected':''}>ЕГЭ</option><option value="python" ${template.newKind==='python'?'selected':''}>Python</option><option value="mock" ${mock?'selected':''}>Пробник</option></select></label>
   <label>Название<input name="mock_title" maxlength="120" required value="${esc(template.title||'')}"></label>
@@ -470,15 +477,18 @@ function templateView(template){
   ${templateUpload('pdf','PDF с условиями','Презентация, которую видит ученик','application/pdf,.pdf')}
   ${template.python?'':templateUpload('archive','ZIP с отдельными файлами',
    mock?'Дополнительные файлы пробника':'Названия начинаются с номера, например 10_1.docx, 10_2.docx','.zip,application/zip')}
-  ${!mock&&!template.python&&bankTopic!=='№ 19–21'?templateUpload('workbook','Книга Excel',
+  ${!mock&&!template.python&&!game?templateUpload('workbook','Книга Excel',
    'Один XLSX, листы названы 9_1, 9_2 и т. д.','.xlsx'):''}
  </div>
  ${template.python?'<p>Ответы проверяет преподаватель.</p>':`<p>Два числа указывайте через пробел. Для таблицы — два числа в каждой строке.</p>
  ${mock?'<p>Пробник можно сохранить как черновик. После заполнения всех 27 ответов пробник появится у учеников.</p>':''}
  ${mock?`<label>Вставить строку из листа «Пробники»<textarea id="mock-answer-paste" rows="3"></textarea></label>
  <button type="button" onclick="pasteMockAnswers()">Заполнить ответы</button>`:''}
- <div id="template-answers" class="template-grid">${answers.map(([id,value])=>templateAnswerRow(id,value,mock,template.materials?.[id])).join('')}</div>
- ${mock?'':'<button type="button" onclick="addTemplateRow()">+ Номер</button>'}`}
+ ${game?`<p>На слайдах указывайте номер задания и варианта, например #19_1, #20_1 или #21_1. Слайды с одним номером варианта показываются вместе.</p>
+ <div id="template-answers" class="game-template-variants">${[...new Set(answers.map(([id])=>Number(id.split('_')[1])))].sort((a,b)=>a-b).map(variant=>gameTemplateVariant(variant,template)).join('')}</div>
+ <button type="button" onclick="addGameTemplateVariant()">+ Вариант</button>`:
+ `<div id="template-answers" class="template-grid">${answers.map(([id,value])=>templateAnswerRow(id,value,mock,template.materials?.[id])).join('')}</div>
+ ${mock?'':'<button type="button" onclick="addTemplateRow()">+ Номер</button>'}`}`}
  <div class="template-save"><button class="primary">Сохранить шаблон</button><span data-template-error role="status"></span></div></form></section>`;
 }
 function templateUpload(name,title,description,accept){
@@ -487,15 +497,35 @@ function templateUpload(name,title,description,accept){
   <strong>＋ ${title}</strong><small>${description}</small><output></output>
  </label>`;
 }
-function templateAnswerRow(id='',value='',fixed=false,materials=[]){
+function templateAnswerRow(id='',value='',fixed=false,materials=[],label=id){
  return `<div class="template-answer ${fixed&&id==='25'?'mock-answer-wide':''}">
  ${fixed?`<input type="hidden" name="key" value="${esc(id)}">`:`<label>Номер<input name="key" value="${esc(id)}" required></label>`}
- <label>${fixed?`№ ${esc(id)}`:'Правильный ответ'}<textarea name="answer" ${fixed&&id==='25'?'data-large-answer':''} rows="${fixed&&id==='25'?Math.max(12,value.split('\n').length+1):value.includes('\n')?3:1}" ${fixed?'':'required'}>${esc(value)}</textarea></label>
+ <label>${fixed?`№ ${esc(label)}`:'Правильный ответ'}<textarea name="answer" ${fixed&&id==='25'?'data-large-answer':''} rows="${fixed&&id==='25'?Math.max(12,value.split('\n').length+1):value.includes('\n')?3:1}" ${!fixed||label!==id?'required':''}>${esc(value)}</textarea></label>
  <details class="template-files"><summary>Файлы к заданию${materials.length?' · '+materials.length:''}</summary>
  ${materials.length?`<small>${materials.map(esc).join(', ')}</small>`:''}
  <label>${materials.length?'Заменить файлы':'Добавить файлы'}<input type="file" data-template-material multiple></label>
  </details>
  ${fixed?'':'<button type="button" onclick="this.parentElement.remove()" aria-label="Удалить номер">×</button>'}</div>`;
+}
+function gameTemplateVariant(variant,template){
+ const answers=[19,20,21].map(number=>{
+  const key=number+'_'+variant;
+  return templateAnswerRow(key,template.answers[key],true,template.materials?.[key],String(number));
+ });
+ return `<fieldset class="game-template-variant" data-variant="${variant}"><legend>Вариант ${variant}</legend>
+ <div class="template-grid">${answers.join('')}</div>
+ <button class="remove-variant" type="button" onclick="this.closest('fieldset').remove()">Удалить вариант</button></fieldset>`;
+}
+function addGameTemplateVariant(){
+ const list=document.querySelector('#template-answers');
+ const used=new Set([...list.children].map(row=>Number(row.dataset.variant)));
+ if(used.size>=40){err(Error('Можно добавить до 40 вариантов'));return}
+ let variant=1;
+ while(used.has(variant))variant++;
+ const next=[...list.children].find(row=>Number(row.dataset.variant)>variant);
+ if(next)next.insertAdjacentHTML('beforebegin',gameTemplateVariant(variant,{answers:{}}));
+ else list.insertAdjacentHTML('beforeend',gameTemplateVariant(variant,{answers:{}}));
+ list.querySelector(`[data-variant="${variant}"] textarea`).focus();
 }
 function newBankTemplate(){changeBankKind('ege')}
 function changeBankKind(kind){
@@ -554,7 +584,7 @@ async function saveTemplate(event){
  try{
   const saved=await api('templates',data);
   if(creating||topic.startsWith('Пробник · '))await load(false);
-  if(page==='bank'&&bankTopic===topic)await selectBankTopic(saved.topic||topic);
+  if(page==='bank'&&bankTopic===topic)await selectBankTopic(saved.topic||topic,creating?'':bankTask);
   status.className='ok';status.textContent='Шаблон сохранён для будущих выдач';
  }catch(error){err(error);if(message)message.textContent=error.message;button.disabled=false}
 }
@@ -749,13 +779,13 @@ async function openBank(){
  if(!bankTopic)bankTopic=state.topics[0];
  await selectBankTopic(bankTopic);
 }
-async function selectBankTopic(topic){
+async function selectBankTopic(topic,preferredTask=''){
  bankTopic=topic;bankData=null;bankTask='';bankResult='';bankTemplate=null;bankPage=null;
  render();
  try{
   const data=await api('bank-preview',undefined,{topic});
   if(page!=='bank'||bankTopic!==topic)return;
-  bankData=data;bankTask=data.tasks[0]?.id||data.python_tasks?.[0]||'';render();
+  bankData=data;bankTask=bankKeys().includes(preferredTask)?preferredTask:bankKeys()[0]||'';render();
  }catch(error){err(error)}
 }
 function bankKeys(){return bankData?.python?bankData.python_tasks:bankData?.tasks.map(task=>task.id)||[]}
@@ -788,11 +818,12 @@ function bankView(){
  const view={id:0,topic:bankTopic,has_homework:true,tasks:bankData?.tasks||[],title:bankTopic};
  const files=bankData?.materials?.[bankTask]||[];
  const toolbar=`<h2>Банк домашек</h2>
-  <div class="bank-toolbar"><select id="bank-topic" aria-label="Шаблон домашки" onchange="selectBankTopic(this.value)">
+  <div class="bank-toolbar"><div class="bank-topic-picker"><select id="bank-topic" aria-label="Шаблон домашки" onchange="selectBankTopic(this.value)">
    ${courseTopicOptions(bankTopic)}</select>
-   <div class="bank-actions"><button onclick="newBankTemplate()">Добавить презентацию</button>
-   ${bankData?`<button onclick="${bankTemplate?'bankTemplate=null;render()':'editBankTemplate()'}">${bankTemplate?'К просмотру':'Редактировать шаблон'}</button>
-   ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать PDF</button>`:''}`:''}</div>
+   <button type="button" aria-label="Добавить презентацию" title="Добавить презентацию" onclick="newBankTemplate()">＋</button></div>
+   ${bankData?`<div class="bank-actions"><button aria-pressed="${!bankTemplate}" onclick="if(bankTemplate){bankTemplate=null;render()}">Просмотр</button>
+   <button aria-pressed="${!!bankTemplate}" onclick="if(!bankTemplate)editBankTemplate()">Редактировать</button>
+   ${bankData.filename?`<button onclick="downloadBankPdf()">Скачать PDF</button>`:''}</div>`:''}
   </div>`;
  if(!bankData||bankTemplate)return `<article>${toolbar}${bankTemplate?templateView(bankTemplate):'<p>Загрузка…</p>'}</article>`;
  return `<article class="bank-workbench">
@@ -829,7 +860,7 @@ function courseTopicOptions(value){
 }
 const mockSlidePages=new Map();
 function homeworkSlides(lesson,task,topic){
- return `<section class="pdf-slides" data-pdf-slides data-lesson="${lesson.id}" data-task="${esc(task?.id||'')}" data-mock="${!!lesson.mock}" data-labeled="${!!task?.labeled}" data-topic="${esc(topic||'')}">
+ return `<section class="pdf-slides" data-pdf-slides data-lesson="${lesson.id}" data-task="${esc(task?.id||'')}" data-mock="${!!lesson.mock}" data-labeled="${!!task?.labeled}" data-game="${(topic||lesson.topic)==='№ 19–21'}" data-topic="${esc(topic||'')}">
   <p role="status">Загружаем условие…</p></section>`;
 }
 function pdfQuery(section){
@@ -844,13 +875,18 @@ async function mountPdfSlides(){
    const linked=layout.tasks[section.dataset.task];
    const pages=linked||layout.pages;
    const inBank=Boolean(section.dataset.topic);
+   const unmatchedGame=section.dataset.game==='true'&&!linked;
+   if(unmatchedGame&&!inBank){
+    section.querySelector('[role=status]').textContent='Слайды варианта не найдены. Условие можно посмотреть в PDF домашки.';
+    continue;
+   }
    const labeled=section.dataset.labeled==='true'||Boolean(linked);
    const previousPage=inBank?bankPage:section.dataset.mock==='true'?mockSlidePages.get(section.dataset.lesson):null;
    const initial=(inBank?layout.pages:pages).includes(previousPage)?previousPage:pages[0];
-   if(inBank&&!linked)section.homeworkTasks=layout.tasks;
+   if(inBank&&!linked&&!unmatchedGame)section.homeworkTasks=layout.tasks;
    const chooser=labeled?'':`<label>Слайды домашки<select aria-label="Слайды домашки" onchange="showHomeworkPage(this.closest('section'),Number(this.value))">
    ${layout.pages.map(number=>`<option value="${number}" ${number===initial?'selected':''}>Страница ${number}${linked?.includes(number)?' · этот прототип':''}</option>`).join('')}</select></label>`;
-   section.innerHTML=`${chooser}
+   section.innerHTML=`${unmatchedGame?'<p>Слайды варианта не найдены. Проверьте метки в PDF или выберите страницу вручную.</p>':''}${chooser}
    ${pages.length>1?`<div class="slide-jumps">${pages.slice(0,20).map((number,index)=>`<button type="button" onclick="showHomeworkPage(this.closest('section'),${number})">${labeled?'Слайд '+(index+1):number}</button>`).join('')}</div>`:''}
    <p role="status"></p>${zoomControls()}<div class="task-image-viewport" ${panEvents}><a class="pdf-page-link" target="_blank" rel="noopener"><img alt="Условие из PDF" onload="fitWorkImage(this)"></a></div>`;
    if(initial)showHomeworkPage(section,initial,false);
