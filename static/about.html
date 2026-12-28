@@ -18,11 +18,17 @@
     .brand img{width:30px;height:30px}
     .intro{display:grid;grid-template-columns:1fr minmax(130px,28%);align-items:center;gap:24px;padding:clamp(23px,6vw,65px);margin:clamp(12px,4vw,36px) 0;background:var(--paper);border:1px solid var(--line);border-radius:24px}
     h1{font-size:clamp(2.6rem,8vw,5.25rem);line-height:1;letter-spacing:-.05em;margin:0 0 .4em}
-    p{color:var(--muted);max-width:38ch;margin:0}
-    .mark{display:grid;place-items:center;aspect-ratio:1;border-radius:26%;background:#1855a6;color:#fff;font-size:clamp(4rem,14vw,10rem);font-weight:750;line-height:1}
-    .links{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
-    .links a{padding:9px 16px;border:1px solid var(--line);border-radius:9px;text-decoration:none}
-    @media(max-width:520px){.intro{grid-template-columns:1fr}.mark{display:none}}
+    p{color:var(--muted);max-width:42ch;margin:0}
+    .portrait{display:block;width:100%;height:auto;border-radius:18px}
+    .channel{display:flex;align-items:center;gap:14px;margin:20px 0 0;color:var(--muted)}
+    .channel img{border-radius:10px}
+    .reviews{padding-bottom:32px}
+    .reviews h2{margin-bottom:12px}
+    .reviews-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .review{display:flex;flex-direction:column;gap:12px;margin:0;padding:20px;background:var(--paper);border:1px solid var(--line);border-radius:16px}
+    .review blockquote{margin:0;flex:1}
+    .review figcaption{color:var(--muted);font-size:.875rem}
+    @media(max-width:620px){.intro,.reviews-grid{grid-template-columns:1fr}.portrait{width:min(100%,240px);grid-row:1}}
   </style>
   <script>document.documentElement.dataset.theme=localStorage.getItem('theme')||'light';</script>
 </head>
@@ -35,10 +41,31 @@
     <section class="intro">
       <div>
         <h1>Обо мне</h1>
-        <p>Преподаю информатику, готовлю к ЕГЭ и веду курс по Python.</p>
-        <div class="links"><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer">Мой ТГК</a></div>
+        <p>Меня зовут Артём. Преподаю информатику, готовлю к ЕГЭ и веду курс по Python.</p>
+        <figure class="channel"><img src="/static/telegram-qr.svg" width="104" height="104" alt="QR-код канала @prosto_infaaa"><figcaption>Мой ТГК<br>@prosto_infaaa</figcaption></figure>
       </div>
-      <span class="mark" aria-hidden="true">#</span>
+      <img class="portrait" src="/static/teacher-photo.jpg" width="320" height="320" alt="Артём, преподаватель информатики">
+    </section>
+    <section class="reviews" aria-labelledby="reviews-title">
+      <h2 id="reviews-title">Отзывы</h2>
+      <div class="reviews-grid">
+        <figure class="review">
+          <blockquote>«Благодаря его занятиям я смогла хорошо подготовиться к экзамену и успешно пересдать его с 70 на 85 баллов. Материал объясняется очень понятно и доступно, даже самые сложные темы становятся простыми».</blockquote>
+          <figcaption>Виктория · Профи.ру · 20 июля 2026</figcaption>
+        </figure>
+        <figure class="review">
+          <blockquote>«В результате подготовки с практически 0 (в школе информатику нормально не преподавали) сын написал ЕГЭ на 80 баллов. В дополнение хочу отметить, что занятия проходили комфортно и сын занимался с удовольствием».</blockquote>
+          <figcaption>Andrey · Профи.ру · 28 июня 2026</figcaption>
+        </figure>
+        <figure class="review">
+          <blockquote>«резы пришли, у меня 80! не знаю точно где накосячила, но точно довольна) мне одобрили частичный грант в иннополисе!»</blockquote>
+          <figcaption>Из переписки с ученицей</figcaption>
+        </figure>
+        <figure class="review">
+          <blockquote>«спасибо вам за все - за то, что помогали в решении задач, за поддержку, когда я только начинал заниматься и за наставничество»</blockquote>
+          <figcaption>Из переписки с учеником</figcaption>
+        </figure>
+      </div>
     </section>
   </main>
 </body>
