@@ -11,7 +11,7 @@ from pathlib import Path
 from aiohttp.helpers import content_disposition_header
 from urllib.parse import parse_qsl, urlsplit, urlunsplit, urlencode
 from datetime import datetime, timedelta, date, timezone
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from homework_pdf import page_layout, render_page
 from homework_workbook import split_homework_workbook
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
@@ -86,7 +86,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.5.18', '2026-12-26'
+BUILD, UPDATED_AT = '0.5.19', '2026-12-28'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -163,9 +163,14 @@ def student(r,u):
  try:return int(r.query.get('student',u))
  except ValueError:raise web.HTTPBadRequest()
 
-def time_zone(uid):
+def time_zone(uid,r=None):
  saved=rows('SELECT zone FROM user_timezones WHERE uid=?',uid)
- if not saved:return MSK
+ if not saved:
+  device=r.headers.get('X-Device-Timezone','') if r is not None else ''
+  if device and len(device)<=80:
+   try:return ZoneInfo(device)
+   except (ValueError,ZoneInfoNotFoundError):pass
+  return MSK
  value=saved[0]['zone']
  if value.startswith('MSK:'):
   return timezone(timedelta(minutes=int(value[4:])+180))
@@ -182,10 +187,11 @@ def moscow_time(value,zone):
 
 async def change_timezone(r):
  uid=auth(r);data=await r.json();offset=data.get('offset')
- if type(offset) is not int or not -900<=offset<=660 or offset%15:raise web.HTTPBadRequest(text='Выберите часовой пояс из списка')
+ if offset!='device' and (type(offset) is not int or not -900<=offset<=660 or offset%15):raise web.HTTPBadRequest(text='Выберите часовой пояс из списка')
  target=student(r,uid) if r.query.get('preview')=='1' else uid
  if target!=uid and not rows('SELECT id FROM users WHERE id=? AND test=1',target):raise web.HTTPForbidden()
- write('INSERT OR REPLACE INTO user_timezones VALUES(?,?)',target,f'MSK:{offset}')
+ if offset=='device':write('DELETE FROM user_timezones WHERE uid=?',target)
+ else:write('INSERT OR REPLACE INTO user_timezones VALUES(?,?)',target,f'MSK:{offset}')
  return web.json_response({'ok':True})
 
 MENU_SECTIONS={
@@ -986,7 +992,9 @@ async def state(r):
                        (SELECT MAX(id) FROM attempts WHERE lesson=? GROUP BY task)''',l['id']) if u not in ADMINS or r.query.get('preview')=='1' else []
 
  schedule_rows=rows('SELECT * FROM schedule ORDER BY start') if u in ADMINS and not r.query.get('student') else rows('SELECT id,student,title,topic,start,duration,status,lesson,course,lesson_topic,rescheduled_from FROM schedule WHERE student=? ORDER BY start',s)
- zone=time_zone(s if r.query.get('preview')=='1' else u)
+ zone_user=s if r.query.get('preview')=='1' else u
+ zone=time_zone(zone_user,r)
+ device_zone=not rows('SELECT 1 FROM user_timezones WHERE uid=?',zone_user)
  if zone!=MSK:
   for slot in schedule_rows:
    slot['start_msk']=slot['start']
@@ -997,7 +1005,7 @@ async def state(r):
  public_mocks=[topic for topic in mock_topics() if mock_ready(template_record(topic))]
  reports=rows('''SELECT hr.task,hr.description,hr.created_at,l.title,l.student
   FROM homework_reports hr JOIN lessons l ON l.id=hr.lesson ORDER BY hr.id DESC''') if u in ADMINS and r.query.get('preview')!='1' else []
- return web.json_response({'homework_reports':reports,'public_mocks':public_mocks,'menu_preferences':saved_menu_preferences(u),'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ege_topics(),'mock_topics':mock_topics() if u in ADMINS else [],'server_time':int(time.time()),'version':BUILD,'updated_at':UPDATED_AT,'python_topics':[*PYTHON_TOPICS,*custom_topics(PYTHON_PREFIX)],'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
+ return web.json_response({'homework_reports':reports,'public_mocks':public_mocks,'menu_preferences':saved_menu_preferences(u),'admin':u in ADMINS,'admin_ids':sorted(ADMINS) if u in ADMINS else [],'me':u,'students':rows('SELECT * FROM users ORDER BY name') if u in ADMINS else [],'topics':ege_topics(),'mock_topics':mock_topics() if u in ADMINS else [],'server_time':int(time.time()),'version':BUILD,'updated_at':UPDATED_AT,'python_topics':[*PYTHON_TOPICS,*custom_topics(PYTHON_PREFIX)],'python_titles':{topic:'Python · Урок '+number.replace('-','.')+' — '+topic for topic,number in PYTHON_TOPICS.items()},'catalog':{topic:list(json.loads(template_record(topic)['tasks'])) for topic in ASSIGNABLE_TOPICS},'payments':rows('SELECT * FROM payments ORDER BY day DESC') if u in ADMINS else [],'plans':rows('SELECT * FROM plans') if u in ADMINS and not r.query.get('student') else rows('SELECT * FROM plans WHERE student=?',s),'lessons':ls,'schedule':schedule_rows,'timezone_device':device_zone,'timezone_offset':offset,'timezone_offsets':MSK_OFFSETS if offset in MSK_OFFSETS else [offset,*MSK_OFFSETS], 'year_end':year_end()})
 
 upload_lock=asyncio.Lock()
 async def upload(r):
@@ -1154,7 +1162,7 @@ async def schedule(r):
 async def schedule_inner(r):
  uid=auth(r)
  if uid not in ADMINS:raise web.HTTPForbidden()
- zone=time_zone(uid)
+ zone=time_zone(uid,r)
  d=await r.json();sid=int(d.get('id') or 0);old=rows('SELECT * FROM schedule WHERE id=?',sid) if sid else []
  if sid and not old:raise web.HTTPNotFound()
  if d.get('reschedule'):
@@ -1301,7 +1309,7 @@ async def save_pupil_card(r):
     if rate!=baseline:
      db.execute("""UPDATE schedule SET rate=? WHERE student=? AND start>=?
                    AND status IN ('planned','rescheduled')""",(rate,ident,now))
-   if slots:create_weekly_slots(ident,duration,rate,'ege',slots,time_zone(uid))
+   if slots:create_weekly_slots(ident,duration,rate,'ege',slots,time_zone(uid,r))
  return web.json_response({'id':ident})
 
 def read_weekly_slots(raw):
@@ -1320,7 +1328,7 @@ async def weekly(r):
   if not slots or not rows('SELECT id FROM users WHERE id=?',ident) or not 1<=duration<=480 or not 0<=rate<=1000000 or course not in ('ege','python'):raise ValueError()
  except (KeyError,ValueError,TypeError):
   raise web.HTTPBadRequest(text='Проверьте дни, время и стоимость')
- with db:create_weekly_slots(ident,duration,rate,course,slots,time_zone(uid))
+ with db:create_weekly_slots(ident,duration,rate,course,slots,time_zone(uid,r))
  return web.json_response({'ok':True})
 
 def create_weekly_slots(st,duration,rate,course,slots,zone):
@@ -1357,7 +1365,7 @@ async def weekly_series(r):
 async def weekly_series_inner(r):
  uid=auth(r)
  if uid not in ADMINS:raise web.HTTPForbidden()
- zone=time_zone(uid)
+ zone=time_zone(uid,r)
  d=await r.json()
  now=datetime.now(MSK).replace(tzinfo=None,second=0,microsecond=0)
  targets=rows("""SELECT * FROM schedule WHERE series=? AND recurring=1

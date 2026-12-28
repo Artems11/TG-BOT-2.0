@@ -227,7 +227,7 @@ main{display:flex;flex-direction:column;min-height:calc(100dvh - 116px)}
 .finance-column{display:grid;grid-template-rows:180px auto;min-width:75px;text-align:center;gap:6px}
 .finance-bars{display:flex;align-items:end;justify-content:center;gap:4px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),var(--line) calc(25% - 1px) 25%)}
 .finance-bars i{width:21%;height:var(--height);background:#3575d4;border-radius:4px 4px 0 0}.finance-bars i+i{background:#a077cf}
-.template-save{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0;background:var(--surface);border-bottom:1px solid var(--line);margin-bottom:12px}
+.template-save{position:sticky;bottom:var(--save-bottom,0px);z-index:4;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0;background:var(--surface);border-top:1px solid var(--line);margin-top:12px}
 .template-save [data-template-error]{color:var(--error)}
 .numbers.mock-numbers{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;max-width:560px}
 .numbers.mock-numbers button{width:100%;min-width:0;margin:0;padding:8px 0;min-height:38px}
@@ -236,14 +236,10 @@ main{display:flex;flex-direction:column;min-height:calc(100dvh - 116px)}
 #nav svg{width:17px;height:17px;flex-shrink:0}
 .mock-card h3,.mock-card p{margin:4px 0}
 .mock-card{justify-content:space-between}
-.mock-template-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.mock-template-grid .template-answer{display:block;min-width:0}
-.mock-template-grid .mock-answer-wide{grid-column:1/-1}
-@media(max-width:850px){.mock-template-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:460px){#nav button{font-size:12px;padding:5px 7px;gap:4px}#nav svg{width:15px;height:15px}}
 #nav[data-position=top]{top:0;bottom:auto;border-top:0;border-bottom:1px solid var(--line)}
 body[data-menu-position=top]{padding-top:112px}
-body[data-menu-position=top] .template-save{top:106px}
+
 #nav:is([data-position=left],[data-position=right]){inset:0 auto 0 0;width:145px;justify-content:flex-start;align-content:flex-start;flex-direction:column;flex-wrap:nowrap;overflow:auto;border-right:1px solid var(--line)}
 #nav:is([data-position=left],[data-position=right]) button{justify-content:flex-start;flex-shrink:0;text-align:left;width:100%}
 body[data-menu-position=left]{padding-left:161px}
@@ -299,7 +295,6 @@ html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859)
 .appearance-controls input{width:auto;margin:0 4px 0 0;vertical-align:middle}
 .general-settings{border-bottom:1px solid var(--line);margin-bottom:16px;padding-bottom:8px}
 .template-answer .template-files{grid-column:2/-1;min-width:0;margin-bottom:8px}
-.mock-template-grid .template-files{margin-bottom:14px}
 .template-answer>button{grid-column:3;grid-row:1}
 .bank-toolbar{display:grid;gap:8px;margin-bottom:14px}
 .bank-toolbar select{width:min(100%,360px);margin:0}
@@ -307,7 +302,7 @@ html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859)
 .bank-actions button{margin:0;padding:7px 10px}
 .bank-workbench h2{margin-top:0}
 .bank-condition .task-illustration,.bank-condition .pdf-slides{max-width:none;margin:0}
-.bank-condition .task-image-viewport>a{margin-inline-start:auto}
+.task-image-viewport>a{margin-inline:auto;position:relative}
 .bank-workbench{display:grid;grid-template-columns:minmax(245px,31%) minmax(0,1fr);gap:20px;align-items:start}
 .bank-workbench>section{min-width:0}
 .bank-numbers,.bank-arrows{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
@@ -323,6 +318,20 @@ html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859)
 .template-upload input{position:absolute;width:100%;height:100%;inset:0;opacity:0;margin:0;cursor:pointer}
 .template-upload output:empty{display:none}.template-upload output{overflow-wrap:anywhere}
 .image-controls .zoom-percent input{width:62px;padding:4px 5px}
+.image-controls{justify-content:center}
+.template-grid,.answer-sheet{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:start}
+.template-grid .template-answer{display:block;position:relative;min-width:0;padding:7px;border:1px solid var(--line);border-radius:8px}
+.template-grid .template-answer>button{position:absolute;top:2px;right:3px;margin:0;padding:0 6px}
+.template-grid .template-answer label,.answer-sheet .work-question{min-width:0}
+.template-grid :is(textarea,input),.answer-sheet :is(textarea,input){padding:4px 6px;margin:2px 0 5px}
+.template-grid .mock-answer-wide{grid-column:span 2}
+.answer-sheet .work-question{margin:0;padding:5px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.answer-sheet .work-question:has(table){grid-column:span 2}
+@media(max-width:720px){.template-grid,.answer-sheet{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.task-image-viewport canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+html:is([data-slide-tool=pencil],[data-slide-tool=eraser]) .task-image-viewport canvas{pointer-events:auto;touch-action:none;cursor:crosshair}
+.image-controls [data-slide-tool][aria-pressed=true]{border-color:var(--link);outline:1px solid var(--link)}
+.image-controls input[type=color]{width:32px;height:28px;padding:1px}
 </style><div class="garland" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><main><div id="status"></div><div id="app"></div><footer class="app-footer"><a href="/about">Обо мне</a><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer"><svg class="telegram-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.5 2.8 10.7c-1.1.4-1.1 1 .1 1.4l4.8 1.5 1.9 5.8c.2.6.4.7.9.4l2.7-2.5 5.1 3.8c.8.4 1.4.2 1.6-.8l3.1-15.5c.2-.9-.4-1.6-1.5-1.3zM9 13l9.5-6c.4-.2.5 0 .2.3l-7.8 7.1-.4 3.1z"/></svg>Мой ТГК</a></footer></main><nav id="nav"></nav>
 <dialog id="homework-report" aria-labelledby="report-title">
  <form onsubmit="sendHomeworkReport(event)">
@@ -454,7 +463,6 @@ function templateView(template){
  <p>PDF, ответы и файлы применяются к новым работам. Начатые пробники и выданные домашки сохраняют свою версию.</p>
  ${template.filename?`<button onclick="downloadBankPdf()">Открыть ${esc(template.filename)}</button>`:'<p>Используются встроенные условия, если они есть в банке.</p>'}
  <form id="template-form" onsubmit="saveTemplate(event)">
- ${mock?'<div class="template-save"><button class="primary">Сохранить шаблон</button><span data-template-error role="status"></span></div>':''}
  ${template.newKind?`<label>Тип<select aria-label="Тип презентации" onchange="changeBankKind(this.value)"><option value="ege" ${template.newKind==='ege'?'selected':''}>ЕГЭ</option><option value="python" ${template.newKind==='python'?'selected':''}>Python</option><option value="mock" ${mock?'selected':''}>Пробник</option></select></label>
   <label>Название<input name="mock_title" maxlength="120" required value="${esc(template.title||'')}"></label>
   ${template.newKind==='ege'?'<label>Номер ЕГЭ<input name="exam_number" type="number" min="1" max="27" required></label>':''}`:''}
@@ -469,9 +477,9 @@ function templateView(template){
  ${mock?'<p>Пробник можно сохранить как черновик. После заполнения всех 27 ответов пробник появится у учеников.</p>':''}
  ${mock?`<label>Вставить строку из листа «Пробники»<textarea id="mock-answer-paste" rows="3"></textarea></label>
  <button type="button" onclick="pasteMockAnswers()">Заполнить ответы</button>`:''}
- <div id="template-answers" class="${mock?'mock-template-grid':''}">${answers.map(([id,value])=>templateAnswerRow(id,value,mock,template.materials?.[id])).join('')}</div>
+ <div id="template-answers" class="template-grid">${answers.map(([id,value])=>templateAnswerRow(id,value,mock,template.materials?.[id])).join('')}</div>
  ${mock?'':'<button type="button" onclick="addTemplateRow()">+ Номер</button>'}`}
- ${mock?'':'<button class="primary">Сохранить шаблон</button>'}</form></section>`;
+ <div class="template-save"><button class="primary">Сохранить шаблон</button><span data-template-error role="status"></span></div></form></section>`;
 }
 function templateUpload(name,title,description,accept){
  return `<label class="template-upload">
@@ -482,7 +490,7 @@ function templateUpload(name,title,description,accept){
 function templateAnswerRow(id='',value='',fixed=false,materials=[]){
  return `<div class="template-answer ${fixed&&id==='25'?'mock-answer-wide':''}">
  ${fixed?`<input type="hidden" name="key" value="${esc(id)}">`:`<label>Номер<input name="key" value="${esc(id)}" required></label>`}
- <label>${fixed?`№ ${esc(id)}`:'Правильный ответ'}<textarea name="answer" ${fixed&&id==='25'?'data-large-answer':''} rows="${fixed&&id==='25'?Math.max(12,value.split('\n').length+1):value.includes('\n')?4:2}" ${fixed?'':'required'}>${esc(value)}</textarea></label>
+ <label>${fixed?`№ ${esc(id)}`:'Правильный ответ'}<textarea name="answer" ${fixed&&id==='25'?'data-large-answer':''} rows="${fixed&&id==='25'?Math.max(12,value.split('\n').length+1):value.includes('\n')?3:1}" ${fixed?'':'required'}>${esc(value)}</textarea></label>
  <details class="template-files"><summary>Файлы к заданию${materials.length?' · '+materials.length:''}</summary>
  ${materials.length?`<small>${materials.map(esc).join(', ')}</small>`:''}
  <label>${materials.length?'Заменить файлы':'Добавить файлы'}<input type="file" data-template-material multiple></label>
@@ -874,6 +882,7 @@ async function showHomeworkPage(section,number,syncPrototype=true){
   if(!section.isConnected||Number(section.dataset.page)!==number)return;
   const link=section.querySelector('.pdf-page-link');
   if(link.href.startsWith('blob:'))URL.revokeObjectURL(link.href);
+  link.querySelector('canvas')?.remove();
   link.href=URL.createObjectURL(blob);
   link.querySelector('img').src=link.href;
   output.textContent='';
@@ -1063,7 +1072,7 @@ function workView(lesson){
    ${lessonPdfButtons(lesson)}
   </div>`:lessonPdfButtons(lesson)}
   ${nav}
-  ${blank?lesson.tasks.map((item,index)=>field(lesson,item,index)).join(''):
+  ${blank?`<div class="answer-sheet">${lesson.tasks.map((item,index)=>field(lesson,item,index)).join('')}</div>`:
    `${variant?`<h3>Вариант ${variant} · задания 19–21</h3>`:''}
    ${tasks.map(item=>field(lesson,item,lesson.tasks.indexOf(item))).join('')}
    <div class="work-navigation">
@@ -1184,6 +1193,68 @@ function playAnswerFeedback(correct){
   oscillator.onended=()=>context.close();
  }catch{}
 }
+let slideTool='',slideColor='#ff334d',activeStroke=null;
+const slideAnnotations=new Map();
+function toggleSlideTool(tool){
+ slideTool=slideTool===tool?'':tool;
+ document.documentElement.dataset.slideTool=slideTool;
+ for(const button of document.querySelectorAll('[data-slide-tool]'))
+  button.setAttribute('aria-pressed',String(button.dataset.slideTool===slideTool));
+}
+function mountSlideCanvas(img){
+ const section=img.closest('[data-pdf-slides]');
+ const scope=section?['pdf',section.dataset.topic,section.dataset.lesson,section.dataset.page]:
+  ['image',page,bankTopic,active,detailId,activeHomeworkDetail,img.getAttribute('src')];
+ const key=JSON.stringify([state?.me,student,mode,scope]);
+ const link=img.parentElement;
+ if(link.querySelector('canvas')?.dataset.annotationKey===key)return;
+ link.querySelector('canvas')?.remove();
+ let canvas=slideAnnotations.get(key);
+ if(!canvas){
+  canvas=document.createElement('canvas');
+  canvas.dataset.annotationKey=key;
+  const scale=1100/Math.max(img.naturalWidth,img.naturalHeight);
+  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+  canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  canvas.addEventListener('pointerdown',beginSlideStroke);
+  canvas.addEventListener('pointermove',moveSlideStroke);
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])
+   canvas.addEventListener(name,finishSlideStroke);
+  canvas.addEventListener('click',event=>event.preventDefault());
+ }
+ link.append(canvas);
+}
+function slidePoint(event){
+ const canvas=event.currentTarget,box=canvas.getBoundingClientRect();
+ return [(event.clientX-box.left)*canvas.width/box.width,(event.clientY-box.top)*canvas.height/box.height];
+}
+function markSlide(stroke,point){
+ const pen=stroke.canvas.getContext('2d');
+ pen.globalCompositeOperation=stroke.tool==='eraser'?'destination-out':'source-over';
+ pen.strokeStyle=stroke.color;
+ pen.lineWidth=stroke.tool==='eraser'?26:5;
+ pen.lineCap='round';
+ pen.beginPath();
+ pen.moveTo(...stroke.point);
+ pen.lineTo(point[0]+0.01,point[1]+0.01);
+ pen.stroke();
+ stroke.point=point;
+}
+function beginSlideStroke(event){
+ if(!slideTool||event.button!==0||!event.isPrimary)return;
+ event.preventDefault();
+ const canvas=event.currentTarget,point=slidePoint(event);
+ slideAnnotations.set(canvas.dataset.annotationKey,canvas);
+ activeStroke={canvas,pointer:event.pointerId,point,tool:slideTool,color:slideColor};
+ canvas.setPointerCapture(event.pointerId);
+ markSlide(activeStroke,point);
+}
+function moveSlideStroke(event){
+ if(activeStroke?.pointer===event.pointerId&&activeStroke.canvas===event.currentTarget)markSlide(activeStroke,slidePoint(event));
+}
+function finishSlideStroke(event){
+ if(activeStroke?.pointer===event.pointerId&&activeStroke.canvas===event.currentTarget)activeStroke=null;
+}
 let imageDrag=null;
 function viewerHeight(viewport){
  return Math.max(120,Math.floor(window.innerHeight*Number(viewport.dataset.height||(viewport.closest('.bank-condition') ? .82 : .68))));
@@ -1195,6 +1266,7 @@ function fitWorkImage(img){
  const base=Math.min(viewport.offsetWidth,maxHeight*img.naturalWidth/img.naturalHeight);
  viewport.style.maxHeight=maxHeight+'px';
  img.parentElement.style.width=Math.max(1,Math.floor(base*taskImageZoom/100))+'px';
+ mountSlideCanvas(img);
 }
 function fitWorkImages(){
  for(const img of document.querySelectorAll('.task-image-viewport img'))fitWorkImage(img);
@@ -1293,7 +1365,7 @@ function checkOutcome(lesson){
  !lesson.correction_of?`<button class="primary" onclick="startErrorReview(${lesson.id},this)">Начать работу над ошибками</button>`:''}</section>`;
 }
 const tg=window.Telegram?.WebApp||{};tg.ready?.();tg.expand?.();let state,student,mode='teacher',page='calendar',active=null,idx=0;const app=document.querySelector('#app'),status=document.querySelector('#status');const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(path,body,params){const query=new URLSearchParams(params);if(student&&!query.has('student'))query.set('student',student);if(mode==='student'&&student)query.set('preview','1');let r=await fetch('/api/'+path+(query.size?'?'+query:''),{method:body?'POST':'GET',headers:{'X-Telegram-Init-Data':tg.initData||'',...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});if(!r.ok){const error=Error(await r.text());error.status=r.status;throw error}return r.json()}
+async function api(path,body,params){const query=new URLSearchParams(params);if(student&&!query.has('student'))query.set('student',student);if(mode==='student'&&student)query.set('preview','1');let r=await fetch('/api/'+path+(query.size?'?'+query:''),{method:body?'POST':'GET',headers:{'X-Telegram-Init-Data':tg.initData||'','X-Device-Timezone':Intl.DateTimeFormat().resolvedOptions().timeZone||'',...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});if(!r.ok){const error=Error(await r.text());error.status=r.status;throw error}return r.json()}
 async function load(draw=true){
  const previous=state?.timezone_offset;
  state=await api('state');
@@ -1461,11 +1533,16 @@ document.addEventListener('keydown',event=>{
  event.preventDefault();
  buttons[index].click();
 });
+const cabinetNav=document.querySelector('#nav');
+new ResizeObserver(()=>{
+ document.body.style.setProperty('--save-bottom',cabinetNav.dataset.position==='bottom'?cabinetNav.offsetHeight+'px':'0px');
+}).observe(cabinetNav);
 function renderMenu(){
  const current=state.lessons.find(lesson=>lesson.id===active);
  const settings=menuPreferences();
  const nav=document.querySelector('#nav');
  nav.dataset.position=settings.position;
+ document.body.style.setProperty('--save-bottom',settings.position==='bottom'?nav.offsetHeight+'px':'0px');
  nav.dataset.view=settings.style;
  document.body.dataset.menuPosition=settings.position;
  const items=new Map(menuItems[mode].map(item=>[item[0],item]));
@@ -1524,7 +1601,7 @@ function generalSettings(){
   <div class="appearance-controls"><button id="theme-toggle" class="theme-toggle" onclick="toggleTheme(this)"></button>
    <label><input type="checkbox" ${document.documentElement.dataset.garland==='off'?'':'checked'} onchange="toggleGarland(this.checked)"> Новогодняя гирлянда</label>
    <label><input type="checkbox" ${document.documentElement.dataset.garlandGlow==='off'?'':'checked'} onchange="toggleGarlandGlow(this.checked)"> Свечение лампочек</label></div>
-  <form onsubmit="saveTimezone(event)"><label>Часовой пояс<select name="offset">${state.timezone_offsets.map(offset=>`<option value="${offset}" ${offset===state.timezone_offset?'selected':''}>${formatOffset(offset)}</option>`).join('')}</select></label>
+  <form onsubmit="saveTimezone(event)"><label>Часовой пояс<select name="offset"><option value="device" ${state.timezone_device?'selected':''}>Как на устройстве (${formatOffset(-new Date().getTimezoneOffset()-180)})</option>${state.timezone_offsets.map(offset=>`<option value="${offset}" ${!state.timezone_device&&offset===state.timezone_offset?'selected':''}>${formatOffset(offset)}</option>`).join('')}</select></label>
   <button class="primary">Сохранить пояс</button></form>
   ${mode==='teacher'?`<details class="teacher-options"><summary>Управление журналом</summary>
    <form onsubmit="submitExtra(event,'settings')"><label>Конец учебного года<input type="date" name="end" value="${esc(state.year_end)}" required></label><button>Сохранить дату</button></form>
@@ -1549,8 +1626,8 @@ function updateThemeButton(button){
 }
 async function saveTimezone(event){
  event.preventDefault();
- const form=event.currentTarget,offset=Number(new FormData(form).get('offset'));
- await savePupilChange('timezone',{offset},form.querySelector('button'));
+ const form=event.currentTarget,value=new FormData(form).get('offset');
+ await savePupilChange('timezone',{offset:value==='device'?value:Number(value)},form.querySelector('button'));
 }
 let financeIncludeTests=true,financePeriod=null,financeGrouping='week';
 function setFinancePeriod(input){
@@ -1850,14 +1927,17 @@ function zoomControls(){
  return `<div class="image-controls"><label>Масштаб фото <input type="range" min="50" max="250" step="1" value="${taskImageZoom}" oninput="zoomTaskImage(this.value)" aria-label="Масштаб фото"></label>
  <label class="zoom-percent"><input type="number" min="50" max="250" step="1" value="${taskImageZoom}"
   aria-label="Масштаб в процентах" onchange="zoomTaskImage(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">%</label>
- <button type="button" onclick="zoomTaskImage(100)">Сбросить</button></div>`;
+ <button type="button" onclick="zoomTaskImage(100)">Сбросить</button>
+ <button type="button" data-slide-tool="pencil" aria-pressed="${slideTool==='pencil'}" onclick="toggleSlideTool('pencil')">Карандаш</button>
+ <button type="button" data-slide-tool="eraser" aria-pressed="${slideTool==='eraser'}" onclick="toggleSlideTool('eraser')">Ластик</button>
+ <label>Цвет <input type="color" aria-label="Цвет карандаша" value="${slideColor}" oninput="slideColor=this.value"></label></div>`;
 }
 function zoomTaskImage(value){
  const percent=Number(value);
  if(String(value).trim()&&Number.isFinite(percent))taskImageZoom=Math.max(50,Math.min(250,Math.round(percent)));
  localStorage.setItem('task-image-zoom',String(taskImageZoom));
  for(const controls of document.querySelectorAll('.image-controls')){
-  controls.querySelectorAll('input').forEach(input=>{input.value=taskImageZoom});
+  controls.querySelectorAll('input[type=range],input[type=number]').forEach(input=>{input.value=taskImageZoom});
  }
  fitWorkImages();
 }
