@@ -45,6 +45,7 @@ db.execute("""CREATE TABLE IF NOT EXISTS homework_files(
  lesson INTEGER NOT NULL, kind TEXT NOT NULL, filename TEXT NOT NULL, content BLOB NOT NULL,
  PRIMARY KEY(lesson,kind))""")
 db.execute("CREATE TABLE IF NOT EXISTS user_timezones(uid INTEGER PRIMARY KEY, zone TEXT NOT NULL)")
+db.execute("CREATE TABLE IF NOT EXISTS deleted_student_access(uid INTEGER PRIMARY KEY)")
 db.execute("""CREATE TABLE IF NOT EXISTS menu_preferences(
  uid INTEGER NOT NULL, role TEXT NOT NULL, preferences TEXT NOT NULL, PRIMARY KEY(uid,role))""")
 db.execute("""CREATE TABLE IF NOT EXISTS homework_reports(
@@ -86,7 +87,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.6', '2026-12-28'
+BUILD, UPDATED_AT = '0.6.1', '2026-12-28'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -149,14 +150,19 @@ dp=Dispatcher(); bot=None
 def rows(sql,*args): return [dict(r) for r in db.execute(sql,args)]
 def write(sql,*args): c=db.execute(sql,args);db.commit();return c.lastrowid
 
+def student_access_removed(uid):
+ return uid not in ADMINS and bool(rows('SELECT 1 FROM deleted_student_access WHERE uid=?',uid))
+
 def auth(r):
  session=r.cookies.get('session',''); hit=rows('SELECT uid FROM sessions WHERE token=? AND expires>?',hashlib.sha256(session.encode()).hexdigest(),int(time.time())) if session else []
  if hit:return hit[0]['uid']
  raw=r.headers.get('X-Telegram-Init-Data',''); d=dict(parse_qsl(raw,keep_blank_values=True)); sig=d.pop('hash',''); key=hmac.new(b'WebAppData',TOKEN.encode(),hashlib.sha256).digest(); expected=hmac.new(key,'\n'.join(f'{k}={v}' for k,v in sorted(d.items())).encode(),hashlib.sha256).hexdigest()
  try:
   if not hmac.compare_digest(sig,expected) or abs(time.time()-int(d['auth_date']))>86400: raise ValueError()
-  return int(json.loads(d['user'])['id'])
+  uid=int(json.loads(d['user'])['id'])
  except Exception: raise web.HTTPUnauthorized(text='Открой приложение через Telegram')
+ if student_access_removed(uid):raise web.HTTPForbidden(text='Доступ закрыт. Попросите преподавателя прислать новое приглашение.')
+ return uid
 
 def student(r,u):
  if u not in ADMINS:return u
@@ -186,7 +192,7 @@ def moscow_time(value,zone):
  return aware.astimezone(MSK).replace(tzinfo=None)
 
 async def change_timezone(r):
- uid=auth(r);data=await r.json();offset=data.get('offset')
+ data=await r.json();uid=auth(r);offset=data.get('offset')
  if offset!='device' and (type(offset) is not int or not -900<=offset<=660 or offset%15):raise web.HTTPBadRequest(text='Выберите часовой пояс из списка')
  target=student(r,uid) if r.query.get('preview')=='1' else uid
  if target!=uid and not rows('SELECT id FROM users WHERE id=? AND test=1',target):raise web.HTTPForbidden()
@@ -204,9 +210,9 @@ def saved_menu_preferences(uid):
   'SELECT role,preferences FROM menu_preferences WHERE uid=?',uid)}
 
 async def menu_settings(r):
- uid=auth(r)
- if r.method=='GET':return web.json_response(saved_menu_preferences(uid))
+ if r.method=='GET':return web.json_response(saved_menu_preferences(auth(r)))
  data=await r.json()
+ uid=auth(r)
  if not isinstance(data,dict):raise web.HTTPBadRequest(text='Проверьте настройки меню')
  role=data.get('role')
  if role!='student' and (role!='teacher' or uid not in ADMINS):raise web.HTTPForbidden()
@@ -225,8 +231,9 @@ async def menu_settings(r):
 @dp.message(CommandStart())
 async def start(m:Message):
  parts=(m.text or '').split(maxsplit=1)
+ uid=m.from_user.id
  if len(parts)>1 and parts[1].startswith('join_') and m.chat.type=='private':
-  hit=rows('SELECT student FROM invites WHERE token=?',parts[1][5:]);uid=m.from_user.id
+  hit=rows('SELECT student FROM invites JOIN users ON users.id=invites.student WHERE token=?',parts[1][5:])
   if not hit or uid in ADMINS or rows('SELECT id FROM users WHERE id=?',uid):await m.answer('Ссылка недействительна или аккаунт уже зарегистрирован.');return
   old=hit[0]['student']
   with db:
@@ -234,6 +241,10 @@ async def start(m:Message):
    db.execute('UPDATE user_timezones SET uid=? WHERE uid=?',(uid,old))
    db.execute('UPDATE menu_preferences SET uid=? WHERE uid=?',(uid,old))
    db.execute('UPDATE users SET id=? WHERE id=?',(uid,old));db.execute('DELETE FROM invites WHERE student=?',(old,))
+   db.execute('DELETE FROM deleted_student_access WHERE uid=?',(uid,))
+ elif student_access_removed(uid):
+  await m.answer('Доступ закрыт. Попросите преподавателя прислать новое приглашение.')
+  return
  write('INSERT INTO users(id,name) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE users.name_custom=0',m.from_user.id,m.from_user.full_name)
  await m.answer('Открывай учебный кабинет. Твой ID: '+str(m.from_user.id),reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть кабинет',web_app=WebAppInfo(url=version_url()))]]))
 
@@ -243,6 +254,9 @@ def version_url():
 @dp.message(F.text == '/web')
 async def browser_login(m:Message):
  if m.chat.type!='private':return
+ if student_access_removed(m.from_user.id):
+  await m.answer('Доступ закрыт. Попросите преподавателя прислать новое приглашение.')
+  return
  write('INSERT INTO users(id,name) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE users.name_custom=0',m.from_user.id,m.from_user.full_name)
  code=secrets.token_urlsafe(32);write('INSERT INTO login_codes VALUES (?,?,?)',hashlib.sha256(code.encode()).hexdigest(),m.from_user.id,int(time.time())+300)
  p=urlsplit(URL);link=urlunsplit((p.scheme,p.netloc,'/login',urlencode({'code':code}),''));await m.answer('Одноразовый вход на сайт (5 минут). Не пересылай ссылку.',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Войти в браузере',url=link)]]))
@@ -1071,7 +1085,7 @@ async def upload_inner(r):
  return web.json_response({'ok':True,'id':lid})
 
 async def start_mock(r):
- uid=auth(r); data=await r.json()
+ data=await r.json();uid=auth(r)
  st=student(r,uid)
  if 'topic' in data:
   topic=data['topic']
@@ -1105,6 +1119,7 @@ def expire_mock(lesson):
  end=lesson['mock_ends_at']
  if lesson['submitted_at'] or not end or time.time()<end:return False
  lid=lesson['id']
+ if not rows('SELECT 1 FROM lessons WHERE id=? AND student=?',lid,lesson['student']):return False
  drafts={item['task']:item['answer'] for item in rows('SELECT task,answer FROM drafts WHERE lesson=?',lid)}
  grade_answers(lesson,drafts)
  return True
@@ -1150,7 +1165,7 @@ def grade_answers(lesson,answers):
  return {'checked':len(attempts),'right':sum(row[3] for row in attempts),'correction_id':review}
 
 async def draft(r):
- u=auth(r);s=student(r,u);d=await r.json();lid=int(d['lesson']);k=str(d['task']);ls=rows('SELECT id,topic,task_snapshot,submitted_at,mock_ends_at FROM lessons WHERE id=? AND student=?',lid,s)
+ u=auth(r);s=student(r,u);d=await r.json();lid=int(d['lesson']);k=str(d['task']);ls=rows('SELECT id,student,topic,task_snapshot,submitted_at,mock_ends_at FROM lessons WHERE id=? AND student=?',lid,s)
  if not ls or k not in lesson_tasks(ls[0]):raise web.HTTPForbidden()
  if ls[0]['topic'].startswith(MOCK_PREFIX) and (not ls[0]['mock_ends_at'] or expire_mock(ls[0])):
   raise web.HTTPConflict(text='Пробник ещё не начат или время истекло')
@@ -1515,6 +1530,44 @@ async def unschedule_student(r):
    removed=db.execute("DELETE FROM schedule WHERE student=? AND status IN ('planned','rescheduled') AND lesson IS NULL",(st,)).rowcount
  return web.json_response({'ok':True,'removed':removed})
 
+LESSON_RECORD_TABLES=('attempts','drafts','homework_files','homework_attachments',
+ 'homework_reports','python_submissions','python_task_submissions')
+STUDENT_RECORD_TABLES=('schedule','lessons','payments','plans','invites')
+ACCOUNT_RECORD_TABLES=('sessions','login_codes','user_timezones','menu_preferences')
+
+async def delete_student(r):
+ if auth(r) not in ADMINS:raise web.HTTPForbidden()
+ data=await r.json()
+ if not isinstance(data,dict) or data.get('confirm')!='УДАЛИТЬ':
+  raise web.HTTPBadRequest(text='Подтвердите удаление ученика')
+ st=data.get('student')
+ if type(st) is not int or not -(2**63)<=st<2**63:raise web.HTTPBadRequest()
+ if st in ADMINS:raise web.HTTPForbidden()
+ async with upload_lock:
+  if not rows('SELECT 1 FROM users WHERE id=?',st):raise web.HTTPNotFound(text='Ученик не найден')
+  files={item['localfile'] for item in rows('SELECT localfile FROM lessons WHERE student=?',st)
+         if re.fullmatch(r'[0-9a-f]{48}\.pdf',item['localfile'] or '')}
+  with db:
+   if st>0:db.execute('INSERT OR IGNORE INTO deleted_student_access VALUES (?)',(st,))
+   for table in LESSON_RECORD_TABLES:
+    db.execute(f'DELETE FROM {table} WHERE lesson IN (SELECT id FROM lessons WHERE student=?)',(st,))
+   for table in STUDENT_RECORD_TABLES:
+    db.execute(f'DELETE FROM {table} WHERE student=?',(st,))
+   for table in ACCOUNT_RECORD_TABLES:
+    db.execute(f'DELETE FROM {table} WHERE uid=?',(st,))
+   db.execute('DELETE FROM users WHERE id=?',(st,))
+  files_remaining=0
+  for filename in files:
+   if (rows('SELECT 1 FROM lessons WHERE localfile=? OR homework_localfile=? LIMIT 1',filename,filename)
+       or rows('SELECT 1 FROM homework_templates WHERE localfile=? LIMIT 1',filename)
+       or rows('SELECT 1 FROM mock_materials WHERE pdf=? LIMIT 1',filename)):
+    continue
+   try:(DATA/filename).unlink(missing_ok=True)
+   except OSError:
+    files_remaining+=1
+    logging.getLogger(__name__).exception('Could not remove a deleted student PDF')
+ return web.json_response({'ok':True,'files_remaining':files_remaining})
+
 async def reset_students(r):
  if auth(r) not in ADMINS:raise web.HTTPForbidden()
  d=await r.json()
@@ -1536,12 +1589,10 @@ def purge_student_records(where,ids):
  with closing(sqlite3.connect(backup)) as copy:
   db.backup(copy)
  with db:
-  for table in ('attempts','drafts','homework_files','homework_attachments','homework_reports','python_submissions','python_task_submissions','schedule','lessons','payments','plans','invites'):
+  for table in (*LESSON_RECORD_TABLES,*STUDENT_RECORD_TABLES):
    db.execute(f'DELETE FROM {table}')
-  for table in ('sessions','login_codes'):
+  for table in ACCOUNT_RECORD_TABLES:
    db.execute(f'DELETE FROM {table} WHERE uid {where}',ids)
-  db.execute(f'DELETE FROM user_timezones WHERE uid {where}',ids)
-  db.execute(f'DELETE FROM menu_preferences WHERE uid {where}',ids)
   db.execute(f'DELETE FROM users WHERE id {where}',ids)
  return web.json_response({'ok':True})
 
@@ -1566,6 +1617,7 @@ async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Con
 def create_app():
  close_preexisting_homework()
  app=web.Application(client_max_size=46*1024**2)
+ app.router.add_post('/api/delete_student',delete_student)
  app.add_routes([web.get('/',index),web.get('/about',about),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.get('/api/menu-settings',menu_settings),web.post('/api/menu-settings',menu_settings),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/api/mock-download',download_mock),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.get('/api/bank-material',bank_material),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/homework-report',report_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
 

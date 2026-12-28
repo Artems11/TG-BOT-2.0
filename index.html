@@ -197,7 +197,7 @@ progress,input[type=range]{accent-color:var(--accent)}
 .homework-new{display:inline-block;color:var(--accent-text);background:var(--accent);border-radius:5px;padding:2px 6px;font-size:12px;font-weight:650}
 .deadline-tint{color:var(--muted);color:color-mix(in srgb,var(--muted),var(--error) var(--deadline-shade))}
 .deadline-close{color:var(--error);font-weight:650}
-.theme-moon{display:block;width:17px;height:17px;border-radius:50%;box-shadow:-6px 3px 0 0 currentColor;transform:translate(3px,-1px)}
+.theme-toggle svg{display:block;width:20px;height:20px}
 .students-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .students-heading h2{margin-bottom:0}
 .pupil-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1}
@@ -342,9 +342,10 @@ html[data-garland-glow=on] .garland i{box-shadow:0 0 5px 2px var(--bulb,#f9c859)
 .task-image-viewport canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 html:is([data-slide-tool=pencil],[data-slide-tool=eraser]) .task-image-viewport canvas{pointer-events:auto;touch-action:none;cursor:crosshair}
 html[data-slide-tool=pencil] .task-image-viewport canvas{cursor:url('/static/pencil-cursor.svg') 3 21,crosshair}
+html[data-slide-tool=eraser] .task-image-viewport canvas{cursor:url('/static/eraser-cursor.svg') 12 12,crosshair}
 .image-controls [data-slide-tool][aria-pressed=true]{border-color:var(--link);outline:1px solid var(--link)}
 .image-controls input[type=color]{width:32px;height:28px;padding:1px}
-</style><div class="garland" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><main><div id="status"></div><div id="app"></div><footer class="app-footer"><a href="/about">Обо мне</a><figure class="footer-channel"><figcaption>Мой ТГК</figcaption><img src="/static/telegram-qr.svg" width="92" height="92" loading="lazy" alt="QR-код канала @prosto_infaaa"></figure></footer></main><nav id="nav"></nav>
+</style><div class="garland" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><main><div id="status"></div><div id="app"></div><footer class="app-footer"><a href="/about">Обо мне</a><figure class="footer-channel"><figcaption><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer">Мой ТГК</a></figcaption><img src="/static/telegram-qr.svg" width="92" height="92" loading="lazy" alt="QR-код канала @prosto_infaaa"></figure></footer></main><nav id="nav"></nav>
 <dialog id="homework-report" aria-labelledby="report-title">
  <form onsubmit="sendHomeworkReport(event)">
   <h2 id="report-title">Сообщить об ошибке</h2><p class="report-context"></p>
@@ -1684,7 +1685,7 @@ function toggleGarlandGlow(enabled){
 }
 function updateThemeButton(button){
  const dark=document.documentElement.dataset.theme==='dark';
- button.innerHTML=dark?'☀':'<span class="theme-moon" aria-hidden="true"></span>';
+ button.innerHTML=dark?'☀':'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6.5 6.5 0 0 0 8.268 8.268c.344-.215.825-.004.803.401Z"/></svg>';
  const caption=dark?'Светлая тема':'Тёмная тема';
  button.title=caption;
  button.setAttribute('aria-label',caption);
@@ -1991,7 +1992,7 @@ function taskImage(task,questions){
 function slideIcon(name){
  const paths={
   pencil:'<path d="m3 21 5-1 12-12a2.1 2.1 0 0 0-3-3L5 17l-2 4ZM15 7l3 3"/>',
-  eraser:'<path d="m4 13 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-9 9H8l-4-4a2 2 0 0 1 0-3Zm4-4 8 8m-5 3h10"/>',
+  eraser:'<path d="m8 10 8 8M7 21h14M5.5 19.5l-2-2a2 2 0 0 1 0-2.8l10.2-10.2a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8l-9.7 9.7H9a5 5 0 0 1-3.5-1.5Z"/>',
   previous:'<path d="m14 6-6 6 6 6"/>',
   next:'<path d="m10 6 6 6-6 6"/>'
  };
@@ -2158,7 +2159,8 @@ function pupilCard(user){
  ${series.length?`<h3>Действующее расписание</h3>${series.map(weeklySeriesCard).join('')}`:''}
  ${user?`<footer class="pupil-actions"><button onclick="showPupilStats(${user.id})">Статистика</button>
  ${user.test?`<button onclick="preview(${user.id})">Войти как ученик</button>`:user.id<0?`<button onclick="inviteStudent(${user.id})">Приглашение</button>`:''}
- ${state.schedule.some(slot=>slot.student===user.id&&pendingSlot(slot))?`<button class="danger" onclick="unscheduleStudent(${user.id},this)">Убрать из расписания</button>`:''}</footer>`:''}
+ ${state.schedule.some(slot=>slot.student===user.id&&pendingSlot(slot))?`<button onclick="unscheduleStudent(${user.id},this)">Убрать из расписания</button>`:''}
+ <button class="danger" onclick="deleteStudent(${user.id},this)">Удалить ученика</button></footer>`:''}
  </dialog>`;
 }
 async function savePupilCard(event,id){
@@ -2229,6 +2231,18 @@ async function resetStudents(){
   clearJournalEditor();
   status.className='ok';
   status.textContent='Данные учеников удалены';
+ });
+}
+async function deleteStudent(id,button){
+ const confirmation=prompt(`Удалить ученика «${name(id)}», его расписание, домашки, ответы и записи об оплате? Доступ к кабинету будет закрыт. Чтобы подтвердить удаление, введите УДАЛИТЬ.`);
+ if(confirmation!=='УДАЛИТЬ')return;
+ await savePupilChange('delete_student',{student:id,confirm:confirmation},button,result=>{
+  weeklyStudent=null;
+  if(student===id)student=undefined;
+  if(Number(journalFilter)===id)journalFilter='all';
+  clearJournalEditor();
+  status.className=result.files_remaining?'bad':'ok';
+  status.textContent=result.files_remaining?'Ученик удалён. Часть PDF осталась на сервере.':'Ученик удалён';
  });
 }
 async function inviteStudent(id){try{let r=await api('invite',{student:id});prompt('Одноразовая ссылка',r.url)}catch(e){err(e)}}

@@ -24,11 +24,14 @@
     .channel img{border-radius:10px}
     .reviews{padding-bottom:32px}
     .reviews h2{margin-bottom:12px}
+    .profi-profile{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-top:16px}
+    .profi-profile iframe{border:0;border-radius:8px;max-width:100%}
     .reviews-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
     .review{display:flex;flex-direction:column;gap:12px;margin:0;padding:20px;background:var(--paper);border:1px solid var(--line);border-radius:16px}
     .review blockquote{margin:0;flex:1}
     .review figcaption{color:var(--muted);font-size:.875rem}
     @media(max-width:620px){.intro,.reviews-grid{grid-template-columns:1fr}.portrait{width:min(100%,240px);grid-row:1}}
+    @media(max-width:332px){.profi-profile iframe{display:none}}
   </style>
   <script>document.documentElement.dataset.theme=localStorage.getItem('theme')||'light';</script>
 </head>
@@ -42,7 +45,7 @@
       <div>
         <h1>Обо мне</h1>
         <p>Меня зовут Артём. Преподаю информатику, готовлю к ЕГЭ и веду курс по Python.</p>
-        <figure class="channel"><img src="/static/telegram-qr.svg" width="104" height="104" alt="QR-код канала @prosto_infaaa"><figcaption>Мой ТГК<br>@prosto_infaaa</figcaption></figure>
+        <figure class="channel"><img src="/static/telegram-qr.svg" width="104" height="104" alt="QR-код канала @prosto_infaaa"><figcaption><a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer">Мой ТГК</a><br>@prosto_infaaa</figcaption></figure>
       </div>
       <img class="portrait" src="/static/teacher-photo.jpg" width="320" height="320" alt="Артём, преподаватель информатики">
     </section>
@@ -65,6 +68,10 @@
           <blockquote>«спасибо вам за все - за то, что помогали в решении задач, за поддержку, когда я только начинал заниматься и за наставничество»</blockquote>
           <figcaption>Из переписки с учеником</figcaption>
         </figure>
+      </div>
+      <div class="profi-profile">
+        <a href="https://profi.ru/profile/GorbunovAA115" target="_blank" rel="noopener noreferrer">Моя анкета на Профи.ру</a>
+        <iframe src="https://profi.ru/backoffice/widget.php?id=5cb0b7902920da83897e303d98e6d702&amp;type=300x100" title="Рейтинг и отзывы на Профи.ру" width="300" height="100" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"></iframe>
       </div>
     </section>
   </main>
