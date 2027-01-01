@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="О преподавателе и учебной платформе «Просто Инфа»">
+  <title>Обо мне · Просто Инфа</title>
+  <link rel="icon" href="/static/favicon.png" type="image/png">
+  <style>
+    :root{color-scheme:light;--bg:#eff4fb;--paper:#fff;--text:#142846;--muted:#415571;--accent:#1855a6;--line:#c8d7eb}
+    :root[data-theme=dark]{color-scheme:dark;--bg:#101822;--paper:#182434;--text:#edf4ff;--muted:#b3c5dc;--accent:#8cbaff;--line:#39506b}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,sans-serif}
+    main,header{width:min(980px,calc(100% - 32px));margin-inline:auto}
+    header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:20px}
+    a{color:var(--accent);text-underline-offset:3px}
+    .brand{display:flex;align-items:center;gap:9px;font-weight:700;color:var(--text);text-decoration:none}
+    .brand img{width:30px;height:30px}
+    .intro{display:grid;grid-template-columns:1fr minmax(130px,28%);align-items:center;gap:24px;padding:clamp(23px,6vw,65px);margin:clamp(12px,4vw,36px) 0;background:var(--paper);border:1px solid var(--line);border-radius:24px}
+    h1{font-size:clamp(2.6rem,8vw,5.25rem);line-height:1;letter-spacing:-.05em;margin:0 0 .4em}
+    .bio{display:grid;gap:8px;color:var(--muted)}
+    .bio p{margin:0}
+    .portrait{display:block;width:100%;height:auto;border-radius:18px}
+    .about-links{display:grid;gap:4px;list-style:none;padding:0;margin:20px 0 0;overflow-wrap:anywhere}
+    .reviews{padding-bottom:32px}
+    .reviews h2{margin-bottom:12px}
+    .reviews-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .review{display:flex;flex-direction:column;gap:12px;margin:0;padding:20px;background:var(--paper);border:1px solid var(--line);border-radius:16px}
+    .review blockquote{margin:0;flex:1}
+    .review figcaption{color:var(--muted);font-size:.875rem}
+    @media(max-width:620px){.intro,.reviews-grid{grid-template-columns:1fr}.portrait{width:min(100%,240px);grid-row:1}}
+  </style>
+  <script>document.documentElement.dataset.theme=localStorage.getItem('theme')||'light';</script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/static/favicon.png" alt="">Просто Инфа</a>
+    <a href="/">В кабинет</a>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <h1>Обо мне</h1>
+        <div class="bio">
+          <p>Преподаватель ЕГЭ по информатике💻</p>
+          <p>Сдал ЕГЭ в 2023 году на 90 баллов🚀</p>
+          <p>2 года работал куратором в онлайн-школе "99 баллов", где помог сотне учеников достичь результата в 80+💯</p>
+          <p>С сентября 2025 года являюсь индивидуальным репетитором😎</p>
+        </div>
+        <ul class="about-links">
+          <li>я в ТГ: <a href="https://t.me/prosto_arteeem" target="_blank" rel="noopener noreferrer">@prosto_arteeem</a></li>
+          <li>мой ТГК: <a href="https://t.me/prosto_infaaa" target="_blank" rel="noopener noreferrer">t.me/prosto_infaaa</a></li>
+          <li>профи ру: <a href="https://profi.ru/profile/GorbunovAA115" target="_blank" rel="noopener noreferrer">profi.ru/profile/GorbunovAA115</a></li>
+        </ul>
+      </div>
+      <img class="portrait" src="/static/teacher-photo.jpg" width="320" height="320" alt="Артём, преподаватель информатики">
+    </section>
+    <section class="reviews" aria-labelledby="reviews-title">
+      <h2 id="reviews-title">Отзывы</h2>
+      <div class="reviews-grid">
+        <figure class="review">
+          <blockquote>«Благодаря его занятиям я смогла хорошо подготовиться к экзамену и успешно пересдать его с 70 на 85 баллов. Материал объясняется очень понятно и доступно, даже самые сложные темы становятся простыми».</blockquote>
+          <figcaption>Виктория · Профи.ру · 20 июля 2026</figcaption>
+        </figure>
+        <figure class="review">
+          <blockquote>«В результате подготовки с практически 0 (в школе информатику нормально не преподавали) сын написал ЕГЭ на 80 баллов. В дополнение хочу отметить, что занятия проходили комфортно и сын занимался с удовольствием».</blockquote>
+          <figcaption>Andrey · Профи.ру · 28 июня 2026</figcaption>
+        </figure>
+        <figure class="review">
+          <blockquote>«резы пришли, у меня 80! не знаю точно где накосячила, но точно довольна) мне одобрили частичный грант в иннополисе!»</blockquote>
+          <figcaption>Из переписки с ученицей</figcaption>
+        </figure>
+        <figure class="review">
+          <blockquote>«спасибо вам за все - за то, что помогали в решении задач, за поддержку, когда я только начинал заниматься и за наставничество»</blockquote>
+          <figcaption>Из переписки с учеником</figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
