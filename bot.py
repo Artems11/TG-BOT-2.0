@@ -27,13 +27,16 @@ TELEGRAM_CALLBACK='/auth/telegram/callback'
 LOGIN_FLOW_COOKIE='__Host-telegram_login'
 LOGIN_FLOW_TTL=600
 TELEGRAM_LOGIN_LOG=logging.getLogger('cabinet.telegram_login')
-SESSION_TTL=7*86400
+SESSION_TTL=180*86400
+SESSION_REFRESH_INTERVAL=86400
 db=sqlite3.connect(DATA/'alpha.sqlite'); db.row_factory=sqlite3.Row
 db.executescript('''CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT); CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY,student INTEGER,title TEXT,file TEXT,filename TEXT,topic TEXT); CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY,lesson INTEGER,task TEXT,answer TEXT,correct INTEGER);''')
 db.executescript("""CREATE TABLE IF NOT EXISTS schedule(id INTEGER PRIMARY KEY,student INTEGER,title TEXT,topic TEXT,start TEXT,duration INTEGER, status TEXT DEFAULT 'planned',lesson INTEGER); CREATE TABLE IF NOT EXISTS drafts(lesson INTEGER,task TEXT,answer TEXT,PRIMARY KEY(lesson,task));""")
 for table, col, typ in [('schedule','rate','INTEGER DEFAULT 0'),('schedule','series','TEXT'),('schedule','course',"TEXT DEFAULT 'ege'"),('lessons','course',"TEXT DEFAULT 'ege'")]:
  if col not in [r[1] for r in db.execute(f'PRAGMA table_info({table})')]: db.execute(f'ALTER TABLE {table} ADD COLUMN {col} {typ}')
 db.executescript("""CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY,student INTEGER,amount INTEGER,day TEXT,note TEXT); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER,expires INTEGER); CREATE TABLE IF NOT EXISTS login_codes(token TEXT PRIMARY KEY,uid INTEGER,expires INTEGER); CREATE TABLE IF NOT EXISTS plans(student INTEGER,course TEXT,topic TEXT,done INTEGER,PRIMARY KEY(student,course,topic));""")
+if 'samesite' not in {row[1] for row in db.execute('PRAGMA table_info(sessions)')}:
+ db.execute("ALTER TABLE sessions ADD COLUMN samesite TEXT NOT NULL DEFAULT 'Strict'")
 db.execute('CREATE TABLE IF NOT EXISTS telegram_login_flows(state TEXT PRIMARY KEY,verifier TEXT NOT NULL,expires INTEGER NOT NULL)')
 for table,col,typ in [("users","test","INTEGER DEFAULT 0"),("lessons","deadline","TEXT"),("lessons","localfile","TEXT"),("schedule","note","TEXT") ]:
  if col not in [r[1] for r in db.execute(f'PRAGMA table_info({table})')]: db.execute(f'ALTER TABLE {table} ADD COLUMN {col} {typ}')
@@ -87,7 +90,7 @@ db.execute('CREATE UNIQUE INDEX IF NOT EXISTS lesson_correction ON lessons(corre
 db.execute('CREATE TABLE IF NOT EXISTS python_task_submissions(lesson INTEGER NOT NULL,task TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(lesson,task))')
 db.commit()
 # Update the version and its release date together.
-BUILD, UPDATED_AT = '0.6.5', '2027-01-01'
+BUILD, UPDATED_AT = '0.6.6', '2027-01-01'
 MSK=ZoneInfo('Europe/Moscow')
 MAX_HOMEWORK_FILE=10*1024**2
 MSK_OFFSETS=[0,*range(60,661,60),*range(-60,-901,-60)]
@@ -154,8 +157,15 @@ def student_access_removed(uid):
  return uid not in ADMINS and bool(rows('SELECT 1 FROM deleted_student_access WHERE uid=?',uid))
 
 def auth(r):
- session=r.cookies.get('session',''); hit=rows('SELECT uid FROM sessions WHERE token=? AND expires>?',hashlib.sha256(session.encode()).hexdigest(),int(time.time())) if session else []
- if hit:return hit[0]['uid']
+ session=r.cookies.get('session')
+ if session:
+  now=int(time.time())
+  digest=hashlib.sha256(session.encode()).hexdigest()
+  hit=db.execute('SELECT uid,expires,samesite FROM sessions WHERE token=? AND expires>?',(digest,now)).fetchone()
+  if hit:
+   if hit['expires']<=now+SESSION_TTL-SESSION_REFRESH_INTERVAL:
+    r['session_to_refresh']=(session,digest,hit['samesite'])
+   return hit['uid']
  raw=r.headers.get('X-Telegram-Init-Data',''); d=dict(parse_qsl(raw,keep_blank_values=True)); sig=d.pop('hash',''); key=hmac.new(b'WebAppData',TOKEN.encode(),hashlib.sha256).digest(); expected=hmac.new(key,'\n'.join(f'{k}={v}' for k,v in sorted(d.items())).encode(),hashlib.sha256).hexdigest()
  try:
   if not hmac.compare_digest(sig,expected) or abs(time.time()-int(d['auth_date']))>86400: raise ValueError()
@@ -270,9 +280,27 @@ async def login(r):
 def browser_session(uid, *, samesite='Lax'):
  token=secrets.token_urlsafe(32)
  expires=int(time.time())+SESSION_TTL
- write('INSERT INTO sessions VALUES (?,?,?)',hashlib.sha256(token.encode()).hexdigest(),uid,expires)
+ write('INSERT INTO sessions (token,uid,expires,samesite) VALUES (?,?,?,?)',hashlib.sha256(token.encode()).hexdigest(),uid,expires,samesite)
  response=web.HTTPFound('/?v='+BUILD,headers={'Referrer-Policy':'no-referrer','Cache-Control':'no-store'})
+ set_session_cookie(response,token,samesite)
+ return response
+
+def set_session_cookie(response,token,samesite):
  response.set_cookie('session',token,httponly=True,secure=True,samesite=samesite,max_age=SESSION_TTL)
+
+@web.middleware
+async def renew_browser_session(r,handler):
+ response=await handler(r)
+ refresh=r.get('session_to_refresh')
+ if refresh and 200<=response.status<300 and not response.prepared:
+  token,digest,samesite=refresh
+  now=int(time.time())
+  with db:
+   updated=db.execute('UPDATE sessions SET expires=MAX(expires,?) WHERE token=? AND expires>?',
+                      (now+SESSION_TTL,digest,now))
+  if updated.rowcount:
+   set_session_cookie(response,token,samesite)
+   response.headers['Cache-Control']='private, no-store'
  return response
 
 def telegram_redirect_uri():
@@ -1616,7 +1644,7 @@ async def about(r):
 async def index(r):return web.FileResponse(ROOT/'index.html',headers={'Cache-Control':'no-store'})
 def create_app():
  close_preexisting_homework()
- app=web.Application(client_max_size=46*1024**2)
+ app=web.Application(client_max_size=46*1024**2,middlewares=[renew_browser_session])
  app.router.add_post('/api/delete_student',delete_student)
  app.add_routes([web.get('/',index),web.get('/about',about),web.get('/login',login),web.get('/auth/telegram',telegram_login_start,allow_head=False),web.get(TELEGRAM_CALLBACK,telegram_login_callback,allow_head=False),web.post('/api/logout',logout),web.post('/api/finance',finance),web.post('/api/plan',plan),web.get('/api/state',state),web.post('/api/settings',settings),web.post('/api/timezone',change_timezone),web.get('/api/menu-settings',menu_settings),web.post('/api/menu-settings',menu_settings),web.post('/api/create_student',create_student),web.post('/api/update_student',update_student),web.post('/api/pupil-card',save_pupil_card),web.post('/api/student_color',set_student_color),web.get('/api/attempts',attempt_history),web.post('/api/weekly',weekly),web.post('/api/weekly_series',weekly_series),web.post('/api/homework_file',submit_homework_file),web.get('/api/homework_file',download_homework_file),web.get('/api/mock-download',download_mock),web.get('/homework-material/{filename}',homework_material),web.post('/api/reset_students',reset_students),web.post('/api/unschedule_student',unschedule_student),web.post('/api/invite',invite),web.get('/api/pdf',pdf),web.get('/api/templates',get_templates),web.post('/api/templates',update_template),web.get('/api/template-pdf',template_pdf),web.get('/api/bank-preview',bank_preview),web.get('/api/bank-material',bank_material),web.post('/api/bank-check',bank_check),web.get('/api/homework-pages',homework_pages),web.get('/api/homework-page/{number}',homework_page),web.post('/api/python-submission',send_python),web.post('/api/upload',upload),web.post('/api/start-mock',start_mock),web.post('/api/submit-answers',submit_answers),web.post('/api/error-review',open_error_review),web.post('/api/view-homework',view_homework),web.post('/api/homework-report',report_homework),web.post('/api/resend',resend),web.post('/api/draft',draft),web.post('/api/schedule',schedule),web.static('/static',ROOT/'static')])
  return app
